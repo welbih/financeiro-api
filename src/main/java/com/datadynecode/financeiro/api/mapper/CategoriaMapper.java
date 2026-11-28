@@ -8,6 +8,6 @@ public final class CategoriaMapper {
 
     public static CategoriaResponse toResponse(Categoria categoria) {
         return new CategoriaResponse(categoria.getId(), categoria.getNome(), categoria.getTipoLancamento(),
-            categoria.getUsuario().getId());
+            categoria.getUsuario().getId(), categoria.getDataVencimento(), categoria.getDataPrevisaoPagamento());
     }
 }

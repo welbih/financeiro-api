@@ -45,17 +45,39 @@ class CategoriaServiceTests {
 
     @Test
     void cadastraComNomeLimpoEUsuarioAutenticado() {
-        var response = service.cadastrar(new CategoriaRequest(" Moradia ", TipoLancamento.DESPESA), "dono@example.com");
+        var response = service.cadastrar(new CategoriaRequest(" Moradia ", TipoLancamento.DESPESA, null, null), "dono@example.com");
         assertEquals("Moradia", response.nome());
         assertEquals(10L, response.usuarioId());
         verify(categorias).existsByUsuarioIdAndNomeIgnoreCase(10L, "Moradia");
     }
 
     @Test
+    void cadastraDatasOpcionaisEPermiteRemoverNaAtualizacao() {
+        var vencimento = java.time.LocalDate.of(2026, 12, 10);
+        var previsao = java.time.LocalDate.of(2026, 12, 9);
+        var response = service.cadastrar(new CategoriaRequest("Moradia", TipoLancamento.DESPESA,
+            vencimento, previsao), "dono@example.com");
+        assertEquals(vencimento, response.dataVencimento());
+        assertEquals(previsao, response.dataPrevisaoPagamento());
+        var atualizado = service.atualizar(30L, new CategoriaRequest("Moradia", TipoLancamento.DESPESA,
+            vencimento, null), "dono@example.com");
+        assertEquals(vencimento, atualizado.dataVencimento());
+        assertNull(atualizado.dataPrevisaoPagamento());
+        var soPrevisao = service.atualizar(30L, new CategoriaRequest("Moradia", TipoLancamento.DESPESA,
+            null, previsao), "dono@example.com");
+        assertNull(soPrevisao.dataVencimento());
+        assertEquals(previsao, soPrevisao.dataPrevisaoPagamento());
+        var semDatas = service.atualizar(30L, new CategoriaRequest("Moradia", TipoLancamento.DESPESA,
+            null, null), "dono@example.com");
+        assertNull(semDatas.dataVencimento());
+        assertNull(semDatas.dataPrevisaoPagamento());
+    }
+
+    @Test
     void rejeitaNomeDuplicadoIndependentementeDoTipo() {
         when(categorias.existsByUsuarioIdAndNomeIgnoreCase(10L, "moradia")).thenReturn(true);
         assertThrows(CategoriaEmConflitoException.class, () -> service.cadastrar(
-            new CategoriaRequest(" moradia ", TipoLancamento.RECEITA), "dono@example.com"));
+            new CategoriaRequest(" moradia ", TipoLancamento.RECEITA, null, null), "dono@example.com"));
         verify(categorias, never()).saveAndFlush(any());
     }
 
@@ -72,7 +94,7 @@ class CategoriaServiceTests {
 
     @Test
     void atualizaNomeSemConfundirComPropriaCategoria() {
-        var response = service.atualizar(30L, new CategoriaRequest(" Moradia ", TipoLancamento.DESPESA), "dono@example.com");
+        var response = service.atualizar(30L, new CategoriaRequest(" Moradia ", TipoLancamento.DESPESA, null, null), "dono@example.com");
         assertEquals("Moradia", response.nome());
         verify(categorias).existsByUsuarioIdAndNomeIgnoreCaseAndIdNot(10L, "Moradia", 30L);
     }
@@ -81,7 +103,7 @@ class CategoriaServiceTests {
     void rejeitaRenomearParaNomeDeOutraCategoria() {
         when(categorias.existsByUsuarioIdAndNomeIgnoreCaseAndIdNot(10L, "Lazer", 30L)).thenReturn(true);
         assertThrows(CategoriaEmConflitoException.class, () -> service.atualizar(
-            30L, new CategoriaRequest("Lazer", TipoLancamento.DESPESA), "dono@example.com"));
+            30L, new CategoriaRequest("Lazer", TipoLancamento.DESPESA, null, null), "dono@example.com"));
         verify(categorias, never()).saveAndFlush(any());
     }
 
@@ -89,13 +111,13 @@ class CategoriaServiceTests {
     void naoPermiteTrocarTipoQuandoHaLancamentos() {
         when(lancamentos.existsByCategoriaId(30L)).thenReturn(true);
         assertThrows(CategoriaEmConflitoException.class, () -> service.atualizar(
-            30L, new CategoriaRequest("Moradia", TipoLancamento.RECEITA), "dono@example.com"));
+            30L, new CategoriaRequest("Moradia", TipoLancamento.RECEITA, null, null), "dono@example.com"));
         assertEquals(TipoLancamento.DESPESA, categoria.getTipoLancamento());
     }
 
     @Test
     void permiteRenomearCategoriaUsadaSemTrocarTipo() {
-        var response = service.atualizar(30L, new CategoriaRequest("Casa", TipoLancamento.DESPESA), "dono@example.com");
+        var response = service.atualizar(30L, new CategoriaRequest("Casa", TipoLancamento.DESPESA, null, null), "dono@example.com");
         assertEquals("Casa", response.nome());
     }
 
@@ -118,7 +140,7 @@ class CategoriaServiceTests {
     void bloqueiaAcessoAtualizacaoERemocaoDeCategoriaAlheia() {
         assertThrows(CategoriaNaoEncontradaException.class, () -> service.buscar(99L, "dono@example.com"));
         assertThrows(CategoriaNaoEncontradaException.class, () -> service.atualizar(
-            99L, new CategoriaRequest("Casa", TipoLancamento.DESPESA), "dono@example.com"));
+            99L, new CategoriaRequest("Casa", TipoLancamento.DESPESA, null, null), "dono@example.com"));
         assertThrows(CategoriaNaoEncontradaException.class, () -> service.remover(99L, "dono@example.com"));
         verify(categorias, never()).saveAndFlush(any());
         verify(categorias, never()).delete(any());

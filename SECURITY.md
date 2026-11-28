@@ -23,6 +23,24 @@ requisicoes autenticadas; falhas de armazenamento nao liberam acesso.
 
 ## Categorias
 
+Categorias aceitam `dataVencimento` e `dataPrevisaoPagamento` opcionais e
+independentes, no formato `yyyy-MM-dd`. Exemplo de POST ou PUT:
+
+```json
+{
+  "nome": "Internet",
+  "tipoLancamento": "DESPESA",
+  "dataVencimento": "2026-12-10",
+  "dataPrevisaoPagamento": "2026-12-09"
+}
+```
+
+Os campos aparecem nas respostas de cadastro, atualizacao, consulta e listagem.
+Podem ser omitidos ou enviados como `null`; no PUT, isso limpa a respectiva data.
+Datas invalidas retornam 400. A migration V12 adiciona as colunas opcionais,
+mantendo categorias existentes sem datas. Essas datas sao informacoes da categoria:
+nao alteram lancamentos existentes nem preenchem automaticamente novos lancamentos.
+
 Todas as rotas exigem Bearer Token e usam o usuario do JWT:
 
 | Metodo | Rota | Retorno |

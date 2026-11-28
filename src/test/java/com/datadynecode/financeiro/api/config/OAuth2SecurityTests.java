@@ -367,7 +367,7 @@ class OAuth2SecurityTests {
         org.mockito.Mockito.when(service.cadastrar(org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.eq("dono@example.com")))
             .thenReturn(new CategoriaResponse(30L, "Alimentacao",
-                com.datadynecode.financeiro.api.model.TipoLancamento.DESPESA, 10L));
+                com.datadynecode.financeiro.api.model.TipoLancamento.DESPESA, 10L, null, null));
         mvc.perform(post("/categorias").with(jwt().jwt(token -> token.subject("dono@example.com")))
                 .contentType("application/json").content(CADASTRO_CATEGORIA))
             .andExpect(status().isCreated()).andExpect(jsonPath("$.usuarioId").value(10))
