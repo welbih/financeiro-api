@@ -338,6 +338,46 @@ class FinanceiroApiApplicationIT {
         var vazio = enviarJson(client, token, "GET", base + "/resumo?mesFechamento=2100-04", null);
         assertEquals(200, vazio.statusCode());
         assertTrue(JsonMapper.builder().build().readTree(vazio.body()).get("totaisPorCategoria").isEmpty());
+        validarPagamentoCategoria(client, token, usuario, outro);
+    }
+
+    private void validarPagamentoCategoria(HttpClient client, String token, Usuario usuario, Usuario outro) throws Exception {
+        String url = "http://localhost:" + port + "/planejamento-financeiro/pagar-categoria";
+        Long categoriaId = categoriaPara(usuario, TipoLancamento.DESPESA).getId();
+        Long alheia = categoriaPara(outro, TipoLancamento.DESPESA).getId();
+        jdbc.update("""
+            INSERT INTO lancamentos (usuario_id, categoria_id, tipo_lancamento, descricao, valor, data_vencimento)
+            SELECT ?, ?, 'DESPESA', 'Pagamento em lote', 1.00, DATE '2100-01-20' FROM generate_series(1,25)
+            """, usuario.getId(), categoriaId);
+        String body = """
+            {"mesFechamento":"2100-02","categoriaId":%d,"tipoLancamento":"DESPESA","data":"2026-11-01"}
+            """.formatted(categoriaId);
+        assertEquals(401, client.send(HttpRequest.newBuilder(URI.create(url)).header("Content-Type", "application/json")
+            .method("PATCH", HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+        for (String invalido : new String[]{"{}", body.replace("2100-02", "invalido"),
+                body.replace("2026-11-01", "2999-01-01"), body.replace("2100-02", "2100-01"),
+                body.replace("DESPESA", "INVALIDO")}) {
+            assertEquals(400, enviarJson(client, token, "PATCH", url, invalido).statusCode());
+        }
+        var mapper = JsonMapper.builder().build();
+        var alheio = enviarJson(client, token, "PATCH", url, body.replace("\"categoriaId\":" + categoriaId, "\"categoriaId\":" + alheia));
+        assertEquals(200, alheio.statusCode(), alheio.body());
+        assertEquals(0, mapper.readTree(alheio.body()).get("quantidadePagos").asInt());
+        var pagamento = enviarJson(client, token, "PATCH", url, body);
+        assertEquals(200, pagamento.statusCode(), pagamento.body());
+        assertEquals(26, mapper.readTree(pagamento.body()).get("quantidadePagos").asInt());
+        assertEquals("2026-11-01", mapper.readTree(pagamento.body()).get("dataPagamento").asString());
+        assertEquals(25, jdbc.queryForObject("SELECT COUNT(*) FROM lancamentos WHERE descricao = 'Pagamento em lote' AND pago AND data_pagamento = DATE '2026-11-01'", Integer.class));
+        assertEquals(0, mapper.readTree(enviarJson(client, token, "PATCH", url, body).body()).get("quantidadePagos").asInt());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM lancamentos WHERE usuario_id = ? AND categoria_id = ? AND data_vencimento = DATE '2100-02-10' AND NOT pago", Integer.class, usuario.getId(), categoriaId));
+        String semCategoria = "{\"mesFechamento\":\"2100-02\",\"categoriaId\":null,\"tipoLancamento\":\"RECEITA\"}";
+        var recebimento = enviarJson(client, token, "PATCH", url, semCategoria);
+        assertEquals(200, recebimento.statusCode(), recebimento.body());
+        assertEquals(26, mapper.readTree(recebimento.body()).get("quantidadePagos").asInt());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM lancamentos WHERE usuario_id = ? AND categoria_id IS NULL AND tipo_lancamento = 'DESPESA' AND data_pagamento = DATE '2100-01-15'", Integer.class, usuario.getId()));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM lancamentos WHERE usuario_id = ? AND categoria_id IS NOT NULL AND tipo_lancamento = 'RECEITA' AND data_vencimento = DATE '2100-02-09' AND data_previsao_pagamento IS NULL AND NOT pago", Integer.class, usuario.getId()));
+        var resumo = enviarJson(client, token, "GET", "http://localhost:" + port + "/planejamento-financeiro/resumo?mesFechamento=2100-02", null);
+        assertEquals(0, mapper.readTree(resumo.body()).get("despesasPendentes").decimalValue().signum());
     }
 
     private void validarRecorrencias(HttpClient client, String token, Usuario usuario) throws Exception {

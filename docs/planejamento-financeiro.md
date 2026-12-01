@@ -75,6 +75,43 @@ O backend continua rejeitando resumos anteriores ao controle com 400. Sem config
 o GET continua retornando 404. Não há limite superior novo para navegar em projeções.
 Os cálculos de saldos, receitas, despesas e as regras de seleção de lançamentos não mudam.
 
+## Pagar ou receber um grupo de categoria
+
+`PATCH /planejamento-financeiro/pagar-categoria`, com Bearer token do usuário:
+
+```json
+{
+  "mesFechamento": "2026-12",
+  "categoriaId": 20,
+  "tipoLancamento": "DESPESA",
+  "data": "2026-11-28"
+}
+```
+
+O mês e o tipo são obrigatórios. A categoria deve ser o id do grupo do resumo;
+`categoriaId: null` (ou ausente) seleciona somente os lançamentos sem categoria.
+`tipoLancamento: "RECEITA"` registra recebimentos. A data é opcional: omitida ou
+nula, usa hoje em `America/Sao_Paulo`. Datas futuras retornam 400.
+
+Retorna 200:
+
+```json
+{"quantidadePagos": 3, "dataPagamento": "2026-11-28"}
+```
+
+A operação marca como pagos todos os pendentes do usuário autenticado, no grupo
+e ciclo informados, sem paginação. Reutiliza os limites de fechamento do resumo
+e a seleção por previsão de pagamento ou, quando ausente, vencimento. Não inclui
+outros ciclos, categorias, tipos ou usuários. Os já pagos preservam sua data.
+A atualização é atômica, em uma única transação e comando de banco, sem salvar
+individualmente cada lançamento. Vencimento, previsão e valor não são alterados.
+
+Repetir a chamada sem novos pendentes retorna `quantidadePagos: 0`. O mesmo vale
+para grupos vazios, inexistentes ou pertencentes a outro usuário. Sem planejamento
+retorna 404; ciclos anteriores ao início do controle, parâmetros inválidos ou
+data futura retornam 400; sem autenticação válida, 401. Após pagar, reconsulte
+o resumo para atualizar os valores pagos e pendentes. Não exige migration.
+
 ## Consultar um ciclo
 
 `GET /planejamento-financeiro/resumo?mesFechamento=2026-12`

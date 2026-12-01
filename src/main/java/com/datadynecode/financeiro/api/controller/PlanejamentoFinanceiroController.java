@@ -17,6 +17,12 @@ import org.springframework.web.bind.annotation.*;
 public class PlanejamentoFinanceiroController {
     private final PlanejamentoFinanceiroService planejamentoService;
 
+    @PatchMapping("/pagar-categoria")
+    public PagamentoCategoriaResponse pagarCategoria(@Valid @RequestBody PagamentoCategoriaRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        return planejamentoService.pagarCategoria(request, jwt.getSubject());
+    }
+
     @PutMapping
     public PlanejamentoFinanceiroResponse configurar(@Valid @RequestBody PlanejamentoFinanceiroRequest request,
             @AuthenticationPrincipal Jwt jwt) {
