@@ -102,6 +102,7 @@ class FinanceiroApiApplicationIT {
         assertEquals(java.util.List.of("ROLE_ADMIN"), decoder.decode(token).getClaimAsStringList("authorities"));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM oauth2_authorization", Integer.class));
         assertNotNull(authorizations.findByToken(token, OAuth2TokenType.ACCESS_TOKEN));
+        validarRefreshToken(client, login, usuario);
 
         HttpRequest cadastro = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/usuarios"))
             .header("Content-Type", "application/json")
@@ -138,6 +139,40 @@ class FinanceiroApiApplicationIT {
         validarLogout(client, token, login);
         validarAdministracaoUsuarios(client, login, usuario, maria);
         validarAlteracaoSenha(client, login, usuario);
+    }
+
+    private void validarRefreshToken(HttpClient client, HttpRequest login, Usuario usuario) throws Exception {
+        var mapper = JsonMapper.builder().build();
+        var loginResposta = client.send(login, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, loginResposta.statusCode(), loginResposta.body());
+        String refresh = mapper.readTree(loginResposta.body()).get("refresh_token").asString();
+        var salvo = authorizations.findByToken(refresh, OAuth2TokenType.REFRESH_TOKEN);
+        assertNotNull(salvo);
+        assertNotNull(salvo.getAttribute(java.security.Principal.class.getName()));
+        String atributos = jdbc.queryForObject("SELECT attributes FROM oauth2_authorization WHERE id = ?", String.class, salvo.getId());
+        assertFalse(atributos.contains("test-password"));
+        assertFalse(atributos.contains(usuario.getSenha()));
+        HttpRequest renovar = HttpRequest.newBuilder(login.uri())
+            .header("Authorization", login.headers().firstValue("Authorization").orElseThrow())
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .POST(HttpRequest.BodyPublishers.ofString("grant_type=refresh_token&refresh_token=" + refresh)).build();
+        jdbc.update("UPDATE usuarios SET ativo = false WHERE id = ?", usuario.getId());
+        assertEquals(400, client.send(renovar, HttpResponse.BodyHandlers.ofString()).statusCode());
+        jdbc.update("UPDATE usuarios SET ativo = true WHERE id = ?", usuario.getId());
+        var renovado = client.send(renovar, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, renovado.statusCode(), renovado.body());
+        String access = mapper.readTree(renovado.body()).get("access_token").asString();
+        String refreshNovo = mapper.readTree(renovado.body()).get("refresh_token").asString();
+        assertNotEquals(refresh, refreshNovo);
+        assertEquals(usuario.getEmail(), decoder.decode(access).getSubject());
+        assertEquals(java.util.List.of("ROLE_ADMIN"), decoder.decode(access).getClaimAsStringList("authorities"));
+        assertEquals(400, client.send(renovar, HttpResponse.BodyHandlers.ofString()).statusCode());
+        assertEquals(204, enviarJson(client, access, "POST", "http://localhost:" + port + "/auth/logout", null).statusCode());
+        HttpRequest aposLogout = HttpRequest.newBuilder(login.uri())
+            .header("Authorization", login.headers().firstValue("Authorization").orElseThrow())
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .POST(HttpRequest.BodyPublishers.ofString("grant_type=refresh_token&refresh_token=" + refreshNovo)).build();
+        assertEquals(400, client.send(aposLogout, HttpResponse.BodyHandlers.ofString()).statusCode());
     }
 
     private void validarAdministracaoUsuarios(HttpClient client, HttpRequest login, Usuario admin, Usuario maria) throws Exception {

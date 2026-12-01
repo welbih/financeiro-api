@@ -25,9 +25,12 @@ public class LogoutService {
             throw new TokenInativoException();
         }
         OAuth2AccessToken accessToken = authorization.getAccessToken().getToken();
-        OAuth2Authorization revogada = OAuth2Authorization.from(authorization)
-            .token(accessToken, metadata -> metadata.put(OAuth2Authorization.Token.INVALIDATED_METADATA_NAME, true))
-            .build();
-        authorizationService.save(revogada);
+        OAuth2Authorization.Builder revogada = OAuth2Authorization.from(authorization)
+            .token(accessToken, metadata -> metadata.put(OAuth2Authorization.Token.INVALIDATED_METADATA_NAME, true));
+        if (authorization.getRefreshToken() != null) {
+            revogada.token(authorization.getRefreshToken().getToken(),
+                metadata -> metadata.put(OAuth2Authorization.Token.INVALIDATED_METADATA_NAME, true));
+        }
+        authorizationService.save(revogada.build());
     }
 }
