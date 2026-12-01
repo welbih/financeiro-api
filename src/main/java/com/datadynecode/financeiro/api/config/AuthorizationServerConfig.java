@@ -26,6 +26,7 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
+import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2Token;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.oauth2.server.authorization.*;
@@ -82,16 +83,19 @@ public class AuthorizationServerConfig {
     public RegisteredClientRepository registeredClientRepository(
             @Value("${security.client-id}") String clientId,
             @Value("${security.client-secret}") String clientSecret,
-            @Value("${jwt.duration}") long duration, PasswordEncoder encoder) {
-        if (duration <= 0 || clientId.isBlank() || clientSecret.isBlank()) {
+            @Value("${jwt.duration}") long duration,
+            @Value("${jwt.refresh-duration:604800}") long refreshDuration, PasswordEncoder encoder) {
+        if (duration <= 0 || refreshDuration <= 0 || clientId.isBlank() || clientSecret.isBlank()) {
             throw new IllegalArgumentException("Client ID, secret e duracao positiva do JWT sao obrigatorios");
         }
         RegisteredClient client = RegisteredClient.withId(clientId)
             .clientId(clientId).clientSecret(encoder.encode(clientSecret))
             .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
             .authorizationGrantType(PasswordGrantAuthenticationToken.GRANT_TYPE)
+            .authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
             .scope("api.read").scope("api.write")
-            .tokenSettings(TokenSettings.builder().accessTokenTimeToLive(Duration.ofSeconds(duration)).build())
+            .tokenSettings(TokenSettings.builder().accessTokenTimeToLive(Duration.ofSeconds(duration))
+                .refreshTokenTimeToLive(Duration.ofSeconds(refreshDuration)).reuseRefreshTokens(false).build())
             .build();
         return new InMemoryRegisteredClientRepository(client);
     }
@@ -115,22 +119,33 @@ public class AuthorizationServerConfig {
     }
 
     @Bean
-    public OAuth2TokenGenerator<? extends OAuth2Token> tokenGenerator(JWKSource<SecurityContext> jwkSource) {
+    public OAuth2TokenGenerator<? extends OAuth2Token> tokenGenerator(JWKSource<SecurityContext> jwkSource,
+            UserDetailsService userDetailsService) {
         JwtGenerator generator = new JwtGenerator(new NimbusJwtEncoder(jwkSource));
         generator.setJwtCustomizer(context -> {
             if (OAuth2TokenType.ACCESS_TOKEN.equals(context.getTokenType())) {
-                context.getClaims().claim("authorities", context.getPrincipal().getAuthorities().stream()
+                org.springframework.security.core.userdetails.UserDetails usuarioAtual;
+                try {
+                    usuarioAtual = userDetailsService.loadUserByUsername(context.getPrincipal().getName());
+                } catch (org.springframework.security.core.userdetails.UsernameNotFoundException exception) {
+                    throw new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_GRANT);
+                }
+                if (!usuarioAtual.isEnabled() || !usuarioAtual.isAccountNonLocked()
+                        || !usuarioAtual.isAccountNonExpired() || !usuarioAtual.isCredentialsNonExpired()) {
+                    throw new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_GRANT);
+                }
+                context.getClaims().claim("authorities", usuarioAtual.getAuthorities().stream()
                     .map(GrantedAuthority::getAuthority)
                     .filter(authority -> authority.startsWith("ROLE_"))
                     .collect(Collectors.toCollection(ArrayList::new)));
                 context.getClaims().audience(new ArrayList<>(List.of(context.getRegisteredClient().getClientId())));
                 context.getClaims().claim("scope", new ArrayList<>(context.getAuthorizedScopes()));
-                if (context.getPrincipal().getPrincipal() instanceof com.datadynecode.financeiro.api.model.Usuario usuario) {
+                if (usuarioAtual instanceof com.datadynecode.financeiro.api.model.Usuario usuario) {
                     context.getClaims().claim("nome", usuario.getNome());
                     context.getClaims().claim("sobrenome", usuario.getSobrenome());
                 }
             }
         });
-        return generator;
+        return new DelegatingOAuth2TokenGenerator(generator, new OAuth2RefreshTokenGenerator());
     }
 }

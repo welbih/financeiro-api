@@ -446,6 +446,67 @@ class OAuth2SecurityTests {
     }
 
     @Test
+    void refreshRenovaSemSenhaRotacionaEPreservaClaims() throws Exception {
+        String login = mvc.perform(post("/oauth2/token").with(httpBasic("test-client", "test-secret"))
+                .param("grant_type", PasswordGrantAuthenticationToken.GRANT_TYPE.getValue())
+                .param("username", "admin@financeiro.local").param("password", "senha-teste").param("scope", "api.read"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.refresh_token").isString())
+            .andReturn().getResponse().getContentAsString();
+        var mapper = JsonMapper.builder().build();
+        String refresh = mapper.readTree(login).get("refresh_token").asString();
+        String antigo = mapper.readTree(login).get("access_token").asString();
+        mvc.perform(post("/oauth2/token").with(httpBasic("test-client", "errado"))
+                .param("grant_type", "refresh_token").param("refresh_token", refresh)).andExpect(status().isUnauthorized());
+        mvc.perform(post("/oauth2/token").with(httpBasic("test-client", "test-secret"))
+                .param("grant_type", "refresh_token").param("refresh_token", refresh).param("scope", "api.write"))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_scope"));
+        var authorizations = context.getBean(org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService.class);
+        var authorization = authorizations.findByToken(antigo, org.springframework.security.oauth2.server.authorization.OAuth2TokenType.ACCESS_TOKEN);
+        authorizations.save(org.springframework.security.oauth2.server.authorization.OAuth2Authorization.from(authorization)
+            .token(new org.springframework.security.oauth2.core.OAuth2AccessToken(org.springframework.security.oauth2.core.OAuth2AccessToken.TokenType.BEARER,
+                antigo, java.time.Instant.now().minusSeconds(120), java.time.Instant.now().minusSeconds(60))).build());
+        String renovado = mvc.perform(post("/oauth2/token").with(httpBasic("test-client", "test-secret"))
+                .param("grant_type", "refresh_token").param("refresh_token", refresh))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.expires_in").isNumber())
+            .andReturn().getResponse().getContentAsString();
+        String novo = mapper.readTree(renovado).get("access_token").asString();
+        String novoRefresh = mapper.readTree(renovado).get("refresh_token").asString();
+        assertNotEquals(refresh, novoRefresh);
+        assertNotEquals(antigo, novo);
+        assertEquals("admin@financeiro.local", decoder.decode(novo).getSubject());
+        assertEquals(java.util.List.of("ROLE_ADMIN"), decoder.decode(novo).getClaimAsStringList("authorities"));
+        assertEquals("Maria", decoder.decode(novo).getClaimAsString("nome"));
+        mvc.perform(get("/api/test").header("Authorization", "Bearer " + novo)).andExpect(status().isOk());
+        mvc.perform(get("/api/test").header("Authorization", "Bearer " + antigo)).andExpect(status().isUnauthorized());
+        mvc.perform(post("/oauth2/token").with(httpBasic("test-client", "test-secret"))
+                .param("grant_type", "refresh_token").param("refresh_token", refresh))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_grant"));
+        mvc.perform(post("/auth/logout").header("Authorization", "Bearer " + novo)).andExpect(status().isNoContent());
+        mvc.perform(post("/oauth2/token").with(httpBasic("test-client", "test-secret"))
+                .param("grant_type", "refresh_token").param("refresh_token", novoRefresh))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_grant"));
+    }
+
+    @Test
+    void refreshInvalidoOuExpiradoNaoRenova() throws Exception {
+        mvc.perform(post("/oauth2/token").param("grant_type", "refresh_token").param("refresh_token", "invalido"))
+            .andExpect(status().isUnauthorized());
+        mvc.perform(post("/oauth2/token").with(httpBasic("test-client", "test-secret"))
+                .param("grant_type", "refresh_token").param("refresh_token", "invalido"))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_grant"));
+        String access = emitirToken();
+        var authorizations = context.getBean(org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService.class);
+        var authorization = authorizations.findByToken(access, org.springframework.security.oauth2.server.authorization.OAuth2TokenType.ACCESS_TOKEN);
+        String refresh = authorization.getRefreshToken().getToken().getTokenValue();
+        authorizations.save(org.springframework.security.oauth2.server.authorization.OAuth2Authorization.from(authorization)
+            .refreshToken(new org.springframework.security.oauth2.core.OAuth2RefreshToken(refresh,
+                java.time.Instant.now().minusSeconds(120), java.time.Instant.now().minusSeconds(60))).build());
+        mvc.perform(post("/oauth2/token").with(httpBasic("test-client", "test-secret"))
+                .param("grant_type", "refresh_token").param("refresh_token", refresh))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_grant"));
+    }
+
+    @Test
     void categoriaEmUsoRetornaConflitoECategoriaAlheiaRetorna404() throws Exception {
         var service = context.getBean(CategoriaService.class);
         org.mockito.Mockito.doThrow(new com.datadynecode.financeiro.api.exception.CategoriaEmConflitoException("Categoria em uso"))

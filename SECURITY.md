@@ -1,16 +1,73 @@
 # Autenticacao
 
+## Renovar token
+
+O login existente continua usando o grant personalizado de senha, mas passa a
+retornar tambem `refresh_token`. Para renovar sem informar usuario e senha,
+use o endpoint OAuth2 existente, mesmo com o access token expirado:
+
+```http
+POST /oauth2/token
+Authorization: Basic <base64(CLIENT_ID:CLIENT_SECRET)>
+Content-Type: application/x-www-form-urlencoded
+```
+
+Body no Postman, em **x-www-form-urlencoded**:
+
+```text
+grant_type=refresh_token
+refresh_token=<refresh_token recebido no login ou na ultima renovacao>
+```
+
+Nao envie Bearer token nessa chamada. A autenticacao do cliente usa o mesmo
+CLIENT_ID e CLIENT_SECRET do login. `scope` e opcional; se informado, deve ser
+um subconjunto dos escopos originalmente concedidos.
+
+Exemplo ilustrativo de resposta 200:
+
+```json
+{
+  "access_token": "novo-access-token",
+  "refresh_token": "novo-refresh-token",
+  "token_type": "Bearer",
+  "expires_in": 1800,
+  "scope": "api.read api.write"
+}
+```
+
+A cada renovacao, substitua os dois tokens armazenados. O refresh token anterior
+nao pode ser reutilizado e o access token anterior da mesma autorizacao deixa de
+ser aceito. Envie uma unica renovacao por sessao por vez para evitar chamadas
+concorrentes com o mesmo refresh token. Outras sessoes do usuario permanecem validas.
+
+`JWT_DURATION` continua definindo a validade do access token em segundos; use
+`JWT_DURATION=1800` para 30 minutos, conforme o exemplo de configuracao.
+`REFRESH_TOKEN_DURATION` define a validade do refresh token em segundos, com
+padrao 604800 (sete dias). Cada refresh token novo tem essa validade a partir
+da emissao. Tokens invalidos, expirados ou revogados retornam 400 `invalid_grant`;
+cliente invalido retorna 401 `invalid_client`; ampliacao de escopo retorna
+400 `invalid_scope`. Nesses casos nao ha renovacao; quando o refresh token nao
+for mais valido, faca um novo login.
+
+Na renovacao, o servidor consulta novamente o usuario: usuarios inativos ou
+inexistentes recebem `invalid_grant`; roles, nome e sobrenome do novo JWT refletem
+o cadastro atual. A identidade persistida para renovacao nao inclui senha ou hash.
+O logout revoga tambem o refresh token associado. A API mantem a persistencia JDBC
+em producao e em memoria no dev; reiniciar dev perde as autorizacoes. Nao exige
+migration, pois a tabela OAuth2 existente ja possui as colunas necessarias.
+Sessoes criadas antes dessa alteracao precisam de um novo login para receber refresh token.
+
 ## Logout
 
 Envie `POST /auth/logout`, sem corpo, com `Authorization: Bearer <access_token>`.
-Nao use Basic Auth nesse endpoint. Retorna `204 No Content` e invalida somente
-o token apresentado, mantendo o registro da autorizacao para consulta.
+Nao use Basic Auth nesse endpoint. Retorna `204 No Content` e invalida o access
+token apresentado e seu refresh token, mantendo o registro da autorizacao para consulta.
 Outras sessoes do mesmo usuario continuam ativas. Um novo login gera outro token.
 
 Requisicoes seguintes com o token revogado retornam `401`, inclusive repetir
 o logout com esse token. Tokens ausentes, invalidos ou expirados tambem retornam
 `401`. O corpo da requisicao nao e usado para escolher qual token revogar.
-Apos o sucesso, o cliente deve remover o token de seu armazenamento.
+Apos o sucesso, o cliente deve remover ambos os tokens de seu armazenamento.
 
 Alem da assinatura, emissor, audiencia e expiracao, o Resource Server consulta
 a autorizacao a cada validacao de token e rejeita autorizacoes inexistentes ou
@@ -256,7 +313,7 @@ hash atual do seed e `123456`.
 O seed dev tambem inclui `usuario@financeiro.local`, ativo, com `ROLE_USER` e
 senha `Usuario123!`, armazenada como hash BCrypt.
 
-A resposta inclui `access_token`, `token_type`, `expires_in` e `scope`.
+A resposta inclui `access_token`, `refresh_token`, `token_type`, `expires_in` e `scope`.
 Use `Authorization: Bearer <access_token>` nas requisicoes aos recursos.
 O JWT inclui o email como `sub`, as roles no claim `authorities`, o emissor,
 a audiencia e a expiracao. A duracao e definida por `JWT_DURATION`, em segundos.
@@ -282,7 +339,7 @@ e se a autorizacao do token permanece ativa.
 
 O cliente e definido pelas variaveis de ambiente. Em `dev`, os registros de
 autorizacao ficam em memoria; fora de `dev`, sao persistidos via JDBC na tabela
-`oauth2_authorization`. Nao ha refresh token neste fluxo. Autorizacoes revogadas
+`oauth2_authorization`, incluindo refresh tokens. Autorizacoes revogadas
 pelo logout ou pelo Authorization Server sao rejeitadas na proxima validacao
 do token pelo Resource Server.
 

@@ -1,6 +1,9 @@
 package com.datadynecode.financeiro.api.config.auth;
 
 import java.util.Set;
+import java.util.Map;
+import java.security.Principal;
+import org.springframework.security.core.userdetails.User;
 
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
@@ -53,24 +56,41 @@ public class PasswordGrantAuthenticationProvider implements AuthenticationProvid
             catch (AuthenticationException exception) {
                 throw new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_GRANT);
             }
-            DefaultOAuth2TokenContext context = DefaultOAuth2TokenContext.builder()
+            DefaultOAuth2TokenContext.Builder contextBuilder = DefaultOAuth2TokenContext.builder()
                 .registeredClient(registeredClient).principal(user)
                 .authorizationServerContext(AuthorizationServerContextHolder.getContext())
                 .authorizedScopes(scopes).tokenType(OAuth2TokenType.ACCESS_TOKEN)
-                .authorizationGrantType(grant.getGrantType()).authorizationGrant(grant).build();
-            OAuth2Token generated = tokenGenerator.generate(context);
+                .authorizationGrantType(grant.getGrantType()).authorizationGrant(grant);
+            OAuth2Token generated = tokenGenerator.generate(contextBuilder.build());
             if (!(generated instanceof Jwt jwt)) {
                 throw new OAuth2AuthenticationException(OAuth2ErrorCodes.SERVER_ERROR);
             }
             OAuth2AccessToken accessToken = new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER,
                 jwt.getTokenValue(), jwt.getIssuedAt(), jwt.getExpiresAt(), scopes);
-            OAuth2Authorization authorization = OAuth2Authorization.withRegisteredClient(registeredClient)
+            OAuth2RefreshToken refreshToken = null;
+            if (registeredClient.getAuthorizationGrantTypes().contains(AuthorizationGrantType.REFRESH_TOKEN)) {
+                OAuth2Token refresh = tokenGenerator.generate(contextBuilder.tokenType(OAuth2TokenType.REFRESH_TOKEN).build());
+                if (!(refresh instanceof OAuth2RefreshToken)) {
+                    throw new OAuth2AuthenticationException(OAuth2ErrorCodes.SERVER_ERROR);
+                }
+                refreshToken = (OAuth2RefreshToken) refresh;
+            }
+            // Guarda apenas a identidade padrao serializavel, sem senha ou entidade JPA.
+            Authentication identity = UsernamePasswordAuthenticationToken.authenticated(
+                User.withUsername(user.getName()).password("")
+                    .authorities(user.getAuthorities().stream().map(a -> a.getAuthority()).toArray(String[]::new)).build(),
+                null, user.getAuthorities().stream()
+                    .map(a -> new org.springframework.security.core.authority.SimpleGrantedAuthority(a.getAuthority())).toList());
+            OAuth2Authorization.Builder authorization = OAuth2Authorization.withRegisteredClient(registeredClient)
                 .principalName(user.getName()).authorizationGrantType(grant.getGrantType())
                 .authorizedScopes(scopes)
-                .token(accessToken, metadata -> metadata.put(OAuth2Authorization.Token.CLAIMS_METADATA_NAME, jwt.getClaims()))
-                .build();
-            authorizationService.save(authorization);
-            return new OAuth2AccessTokenAuthenticationToken(registeredClient, client, accessToken);
+                .attribute(Principal.class.getName(), identity)
+                .token(accessToken, metadata -> metadata.put(OAuth2Authorization.Token.CLAIMS_METADATA_NAME, jwt.getClaims()));
+            if (refreshToken != null) {
+                authorization.refreshToken(refreshToken);
+            }
+            authorizationService.save(authorization.build());
+            return new OAuth2AccessTokenAuthenticationToken(registeredClient, client, accessToken, refreshToken, Map.of());
         }
         finally {
             grant.eraseCredentials();

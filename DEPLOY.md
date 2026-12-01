@@ -24,7 +24,7 @@ pelo nome real do servico nas referencias abaixo:
 | DB_PASSWORD | ${{Postgres.PGPASSWORD}} |
 | CLIENT_ID | Identificador estavel escolhido para o cliente |
 | CLIENT_SECRET | Segredo aleatorio de pelo menos 32 caracteres |
-| JWT_DURATION | 900 (segundos; ajuste conforme a sessao desejada) |
+| JWT_DURATION | 1800 (segundos; 30 minutos) |
 | JWT_ISSUER | https://dominio-publico-da-api, sem barra final |
 | JWT_JWK | JSON completo de uma chave RSA privada persistente com kid |
 | CORS_ORIGINS | https://dominio-do-frontend, sem barra final; varias origens separadas por virgula |
@@ -122,7 +122,10 @@ JWTs tem assinatura validada localmente e autorizacao ativa verificada no
 PostgreSQL a cada validacao. `POST /auth/logout` revoga o token atual e as
 proximas requisicoes com ele retornam 401, tambem em outras replicas. A
 migration V8 indexa as consultas de access token. Mantenha o banco disponivel
-para as requisicoes autenticadas. Nao existe refresh token neste fluxo.
+para as requisicoes autenticadas. O login tambem emite refresh token; configure
+`REFRESH_TOKEN_DURATION` em segundos (padrao: 604800, sete dias). Sua persistencia
+usa a tabela OAuth2 existente, sem nova migration. O logout revoga ambos os tokens
+da sessao. A renovacao usa `POST /oauth2/token` com `grant_type=refresh_token`.
 O grant personalizado e para clientes confiaveis;
 um client-secret nao pode ser protegido em codigo de frontend publico.
 
