@@ -146,6 +146,30 @@ class PlanejamentoFinanceiroServiceTests {
     }
 
     @Test
+    void pagamentoPorCategoriaUsaMesmoCicloEDataAtualDoServidor() {
+        LocalDate hoje = LocalDate.of(2026, 11, 20);
+        when(lancamentos.pagarPendentesPorCategoria(10L, 30L, TipoLancamento.DESPESA,
+            LocalDate.of(2028, 2, 1), LocalDate.of(2028, 2, 29), hoje)).thenReturn(7);
+        var resposta = service.pagarCategoria(new com.datadynecode.financeiro.api.dto.PagamentoCategoriaRequest(
+            YearMonth.of(2028, 2), 30L, TipoLancamento.DESPESA, null), "usuario@email.com");
+        assertEquals(7, resposta.quantidadePagos());
+        assertEquals(hoje, resposta.dataPagamento());
+        verify(lancamentos).pagarPendentesPorCategoria(10L, 30L, TipoLancamento.DESPESA,
+            LocalDate.of(2028, 2, 1), LocalDate.of(2028, 2, 29), hoje);
+    }
+
+    @Test
+    void pagamentoEmLoteRejeitaDataFuturaECicloAnterior() {
+        var futura = new com.datadynecode.financeiro.api.dto.PagamentoCategoriaRequest(
+            YearMonth.of(2028, 2), null, TipoLancamento.RECEITA, LocalDate.of(2026, 11, 21));
+        assertThrows(CadastroInvalidoException.class, () -> service.pagarCategoria(futura, "usuario@email.com"));
+        var anterior = new com.datadynecode.financeiro.api.dto.PagamentoCategoriaRequest(
+            YearMonth.of(2028, 1), null, TipoLancamento.RECEITA, null);
+        assertThrows(CadastroInvalidoException.class, () -> service.pagarCategoria(anterior, "usuario@email.com"));
+        verifyNoInteractions(lancamentos);
+    }
+
+    @Test
     void agrupaPorIdComReceitasEDespesasSeparadasSemIncluirSaldoAnterior() {
         Categoria primeira = new Categoria();
         primeira.setId(20L);

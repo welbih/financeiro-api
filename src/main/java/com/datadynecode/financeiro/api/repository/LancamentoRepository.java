@@ -10,9 +10,22 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.repository.query.Param;
 
 public interface LancamentoRepository extends JpaRepository<Lancamento, Long> {
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+        update Lancamento lancamento set lancamento.pago = true, lancamento.dataPagamento = :data
+        where lancamento.usuario.id = :usuarioId and lancamento.pago = false
+          and lancamento.tipoLancamento = :tipo
+          and ((:categoriaId is null and lancamento.categoria is null) or lancamento.categoria.id = :categoriaId)
+          and coalesce(lancamento.dataPrevisaoPagamento, lancamento.dataVencimento) between :inicio and :fim
+        """)
+    int pagarPendentesPorCategoria(@Param("usuarioId") Long usuarioId, @Param("categoriaId") Long categoriaId,
+        @Param("tipo") TipoLancamento tipo, @Param("inicio") LocalDate inicio, @Param("fim") LocalDate fim,
+        @Param("data") LocalDate data);
+
     boolean existsByCategoriaId(Long categoriaId);
 
     Page<Lancamento> findByUsuarioId(Long usuarioId, Pageable pageable);

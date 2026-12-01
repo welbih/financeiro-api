@@ -367,7 +367,7 @@ class OAuth2SecurityTests {
         org.mockito.Mockito.when(service.cadastrar(org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.eq("dono@example.com")))
             .thenReturn(new CategoriaResponse(30L, "Alimentacao",
-                com.datadynecode.financeiro.api.model.TipoLancamento.DESPESA, 10L));
+                com.datadynecode.financeiro.api.model.TipoLancamento.DESPESA, 10L, null, null));
         mvc.perform(post("/categorias").with(jwt().jwt(token -> token.subject("dono@example.com")))
                 .contentType("application/json").content(CADASTRO_CATEGORIA))
             .andExpect(status().isCreated()).andExpect(jsonPath("$.usuarioId").value(10))
@@ -498,7 +498,8 @@ class OAuth2SecurityTests {
     @EnableWebSecurity
     @Import({SecurityConfig.class, AuthorizationServerConfig.class, ResourceServerConfig.class, JwtConfig.class,
         UsuarioController.class, LancamentoController.class, CategoriaController.class, AutenticacaoController.class,
-        LogoutService.class, ApiExceptionHandler.class})
+        LogoutService.class, ApiExceptionHandler.class,
+        com.datadynecode.financeiro.api.controller.PlanejamentoFinanceiroController.class})
     static class TestConfig {
         @Bean
         UsuarioService usuarioService() { return org.mockito.Mockito.mock(UsuarioService.class); }
@@ -508,6 +509,11 @@ class OAuth2SecurityTests {
 
         @Bean
         CategoriaService categoriaService() { return org.mockito.Mockito.mock(CategoriaService.class); }
+
+        @Bean
+        com.datadynecode.financeiro.api.service.PlanejamentoFinanceiroService planejamentoService() {
+            return org.mockito.Mockito.mock(com.datadynecode.financeiro.api.service.PlanejamentoFinanceiroService.class);
+        }
 
         @Bean
         UserDetailsService userDetailsService() {

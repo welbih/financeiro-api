@@ -37,6 +37,21 @@ public class PlanejamentoFinanceiroService {
     private final Clock clock;
 
     @Transactional
+    public PagamentoCategoriaResponse pagarCategoria(PagamentoCategoriaRequest request, String emailAutenticado) {
+        Usuario usuario = buscarUsuario(emailAutenticado);
+        PlanejamentoFinanceiro planejamento = buscarPlanejamento(usuario);
+        PeriodoCiclo periodo = periodoCiclo(planejamento, request.mesFechamento());
+        LocalDate hoje = LocalDate.now(clock.withZone(ZoneId.of("America/Sao_Paulo")));
+        LocalDate data = request.data() == null ? hoje : request.data();
+        if (data.isAfter(hoje)) {
+            throw new CadastroInvalidoException("Data de pagamento nao pode ser futura");
+        }
+        int quantidade = lancamentoRepository.pagarPendentesPorCategoria(usuario.getId(), request.categoriaId(),
+            request.tipoLancamento(), periodo.inicio(), periodo.fim(), data);
+        return new PagamentoCategoriaResponse(quantidade, data);
+    }
+
+    @Transactional
     public PlanejamentoFinanceiroResponse configurar(PlanejamentoFinanceiroRequest request, String emailAutenticado) {
         Usuario usuario = buscarUsuario(emailAutenticado);
         LocalDate diaAnterior = request.dataInicioControle().minusDays(1);
@@ -62,11 +77,9 @@ public class PlanejamentoFinanceiroService {
     public ResumoPlanejamentoFinanceiroResponse resumir(String emailAutenticado, YearMonth mesFechamento) {
         Usuario usuario = buscarUsuario(emailAutenticado);
         PlanejamentoFinanceiro planejamento = buscarPlanejamento(usuario);
-        LocalDate fim = fechamento(mesFechamento, planejamento.getDiaFechamento());
-        LocalDate inicio = fechamento(mesFechamento.minusMonths(1), planejamento.getDiaFechamento()).plusDays(1);
-        if (inicio.isBefore(planejamento.getDataInicioControle())) {
-            throw new CadastroInvalidoException("Ciclo solicitado e anterior ao inicio do controle");
-        }
+        PeriodoCiclo periodo = periodoCiclo(planejamento, mesFechamento);
+        LocalDate inicio = periodo.inicio();
+        LocalDate fim = periodo.fim();
         BigDecimal saldoInicial = planejamento.getSaldoInicial();
         if (inicio.isAfter(planejamento.getDataInicioControle())) {
             saldoInicial = saldoInicial.add(lancamentoRepository.calcularResultadoEntre(
@@ -124,6 +137,17 @@ public class PlanejamentoFinanceiroService {
     private LocalDate fechamento(YearMonth mes, int dia) {
         return mes.atDay(Math.min(dia, mes.lengthOfMonth()));
     }
+
+    private PeriodoCiclo periodoCiclo(PlanejamentoFinanceiro planejamento, YearMonth mesFechamento) {
+        LocalDate fim = fechamento(mesFechamento, planejamento.getDiaFechamento());
+        LocalDate inicio = fechamento(mesFechamento.minusMonths(1), planejamento.getDiaFechamento()).plusDays(1);
+        if (inicio.isBefore(planejamento.getDataInicioControle())) {
+            throw new CadastroInvalidoException("Ciclo solicitado e anterior ao inicio do controle");
+        }
+        return new PeriodoCiclo(inicio, fim);
+    }
+
+    private record PeriodoCiclo(LocalDate inicio, LocalDate fim) {}
 
     private YearMonth cicloDaData(LocalDate data, int diaFechamento) {
         YearMonth mes = YearMonth.from(data);
