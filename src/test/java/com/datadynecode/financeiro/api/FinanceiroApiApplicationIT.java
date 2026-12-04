@@ -131,6 +131,7 @@ class FinanceiroApiApplicationIT {
         validarRecorrencias(client, token, usuario);
         validarPagamento(client, token, usuario, maria);
         validarFiltroCategoria(client, token, usuario, maria);
+        validarDataEfetivaNosResumos(client, token, usuario, maria);
 
         var health = client.send(HttpRequest.newBuilder(URI.create(
             "http://localhost:" + port + "/actuator/health/readiness")).GET().build(), HttpResponse.BodyHandlers.ofString());
@@ -219,7 +220,7 @@ class FinanceiroApiApplicationIT {
         assertEquals(jdbc.queryForObject("SELECT COUNT(*) FROM lancamentos WHERE usuario_id = ?", Long.class, usuario.getId()).longValue(),
             mapper.readTree(todos.body()).get("totalElements").asLong());
         jdbc.update("UPDATE lancamentos SET data_previsao_pagamento = DATE '2150-01-31' WHERE categoria_id = ? AND descricao = 'Filtro B'", categoria);
-        jdbc.update("UPDATE lancamentos SET pago = true, data_pagamento = DATE '2026-11-01' WHERE categoria_id = ? AND descricao = 'Filtro A'", categoria);
+        jdbc.update("UPDATE lancamentos SET pago = true, data_pagamento = DATE '2150-01-01' WHERE categoria_id = ? AND descricao = 'Filtro A'", categoria);
         jdbc.update("""
             INSERT INTO lancamentos(usuario_id, categoria_id, tipo_lancamento, descricao, valor, data_vencimento, data_previsao_pagamento)
             VALUES (?, ?, 'DESPESA', 'Previsao fora do mes', 500, DATE '2150-01-15', DATE '2150-02-01'),
@@ -250,6 +251,64 @@ class FinanceiroApiApplicationIT {
             assertEquals(0, jsonVazio.get("totalDespesas").decimalValue().signum());
             assertEquals(0, jsonVazio.get("diferenca").decimalValue().signum());
         }
+    }
+
+    private void validarDataEfetivaNosResumos(HttpClient client, String token, Usuario usuario, Usuario outro) throws Exception {
+        String base = "http://localhost:" + port;
+        var mapper = JsonMapper.builder().build();
+        assertEquals(200, enviarJson(client, token, "PUT", base + "/planejamento-financeiro",
+            "{\"diaFechamento\":9,\"dataInicioControle\":\"2020-01-10\",\"saldoInicial\":10}").statusCode());
+        Long a = inserirParaResumo(usuario, "DESPESA", "100.10", "2020-02-08");
+        Long b = inserirParaResumo(usuario, "DESPESA", "20.20", "2020-02-10");
+        Long antesControle = inserirParaResumo(usuario, "RECEITA", "300.30", "2020-02-15");
+        Long recebida = inserirParaResumo(usuario, "RECEITA", "50.05", "2020-01-09");
+        Long pagaNoProximoCiclo = inserirParaResumo(usuario, "DESPESA", "5.05", "2020-01-15");
+        Long semPrevisao = inserirParaResumo(usuario, "RECEITA", "2.02", "2020-02-06");
+        inserirParaResumo(outro, "DESPESA", "999", "2020-02-01");
+        jdbc.update("UPDATE lancamentos SET data_previsao_pagamento = DATE '2020-02-09' WHERE id = ?", a);
+        jdbc.update("UPDATE lancamentos SET data_previsao_pagamento = DATE '2020-02-08' WHERE id = ?", b);
+        jdbc.update("UPDATE lancamentos SET data_previsao_pagamento = DATE '2020-02-07', pago = true, data_pagamento = DATE '2020-01-09' WHERE id = ?", antesControle);
+        jdbc.update("UPDATE lancamentos SET data_previsao_pagamento = DATE '2020-01-08', pago = true, data_pagamento = DATE '2020-02-01' WHERE id = ?", recebida);
+        jdbc.update("UPDATE lancamentos SET data_previsao_pagamento = DATE '2020-01-16', pago = true, data_pagamento = DATE '2020-02-10' WHERE id = ?", pagaNoProximoCiclo);
+        String resumoUrl = base + "/planejamento-financeiro/resumo?mesFechamento=";
+        var antes = enviarJson(client, token, "GET", resumoUrl + "2020-02", null);
+        assertEquals(200, antes.statusCode(), antes.body());
+        var fevereiro = mapper.readTree(antes.body());
+        assertEquals(4, fevereiro.get("lancamentos").size());
+        assertEquals(recebida.longValue(), fevereiro.get("lancamentos").get(0).get("id").asLong());
+        assertEquals(semPrevisao.longValue(), fevereiro.get("lancamentos").get(1).get("id").asLong());
+        assertEquals(b.longValue(), fevereiro.get("lancamentos").get(2).get("id").asLong());
+        assertEquals(a.longValue(), fevereiro.get("lancamentos").get(3).get("id").asLong());
+        assertEquals(0, new BigDecimal("52.07").compareTo(fevereiro.get("totalReceitas").decimalValue()));
+        assertEquals(0, new BigDecimal("120.30").compareTo(fevereiro.get("totalDespesas").decimalValue()));
+        Long categoria = categoriaPara(usuario, TipoLancamento.DESPESA).getId();
+        String pagamento = """
+            {"mesFechamento":"2020-02","categoriaId":%d,"tipoLancamento":"DESPESA","data":"2020-02-10"}
+            """.formatted(categoria);
+        var lote = enviarJson(client, token, "PATCH", base + "/planejamento-financeiro/pagar-categoria", pagamento);
+        assertEquals(200, lote.statusCode(), lote.body());
+        assertEquals(2, mapper.readTree(lote.body()).get("quantidadePagos").asInt());
+        assertEquals(0, mapper.readTree(enviarJson(client, token, "PATCH", base + "/planejamento-financeiro/pagar-categoria", pagamento).body()).get("quantidadePagos").asInt());
+        var depois = mapper.readTree(enviarJson(client, token, "GET", resumoUrl + "2020-02", null).body());
+        assertEquals(0, depois.get("totalDespesas").decimalValue().signum());
+        assertEquals(1, depois.get("totaisPorCategoria").size());
+        assertEquals("RECEITA", depois.get("totaisPorCategoria").get(0).get("tipoLancamento").asString());
+        var marco = mapper.readTree(enviarJson(client, token, "GET", resumoUrl + "2020-03", null).body());
+        assertEquals(0, new BigDecimal("62.07").compareTo(marco.get("saldoInicialProjetado").decimalValue()));
+        assertEquals(0, new BigDecimal("125.35").compareTo(marco.get("totalDespesas").decimalValue()));
+        assertEquals(0, new BigDecimal("-63.28").compareTo(marco.get("saldoFinalProjetado").decimalValue()));
+        assertEquals(200, enviarJson(client, token, "PATCH", base + "/lancamentos/" + semPrevisao + "/pagar", "{\"data\":\"2020-02-11\"}").statusCode());
+        var atualizado = mapper.readTree(enviarJson(client, token, "GET", resumoUrl + "2020-03", null).body());
+        assertEquals(0, new BigDecimal("60.05").compareTo(atualizado.get("saldoInicialProjetado").decimalValue()));
+        assertEquals(0, new BigDecimal("2.02").compareTo(atualizado.get("totalReceitas").decimalValue()));
+        assertEquals(0, new BigDecimal("-63.28").compareTo(atualizado.get("saldoFinalProjetado").decimalValue()));
+        String mensal = base + "/lancamentos/resumo-mensal?mes=2020-02";
+        var filtrado = mapper.readTree(enviarJson(client, token, "GET", mensal + "&categoriaId=" + categoria, null).body());
+        assertEquals(3, filtrado.get("lancamentos").size());
+        assertEquals(0, new BigDecimal("125.35").compareTo(filtrado.get("totalDespesas").decimalValue()));
+        var calendario = mapper.readTree(enviarJson(client, token, "GET", mensal, null).body());
+        assertEquals(5, calendario.get("lancamentos").size());
+        assertEquals(0, new BigDecimal("52.07").compareTo(calendario.get("totalReceitas").decimalValue()));
     }
 
     private void validarAdministracaoUsuarios(HttpClient client, HttpRequest login, Usuario admin, Usuario maria) throws Exception {
@@ -490,6 +549,8 @@ class FinanceiroApiApplicationIT {
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM lancamentos WHERE usuario_id = ? AND categoria_id IS NOT NULL AND tipo_lancamento = 'RECEITA' AND data_vencimento = DATE '2100-02-09' AND data_previsao_pagamento IS NULL AND NOT pago", Integer.class, usuario.getId()));
         var resumo = enviarJson(client, token, "GET", "http://localhost:" + port + "/planejamento-financeiro/resumo?mesFechamento=2100-02", null);
         assertEquals(0, mapper.readTree(resumo.body()).get("despesasPendentes").decimalValue().signum());
+        assertEquals(0, new BigDecimal("0.30").compareTo(mapper.readTree(resumo.body()).get("totalDespesas").decimalValue()));
+        assertEquals(0, new BigDecimal("100.10").compareTo(mapper.readTree(resumo.body()).get("totalReceitas").decimalValue()));
     }
 
     private void validarRecorrencias(HttpClient client, String token, Usuario usuario) throws Exception {
@@ -721,13 +782,16 @@ class FinanceiroApiApplicationIT {
         assertEquals(200, response.statusCode(), response.body());
         var json = JsonMapper.builder().build().readTree(response.body());
         assertEquals("2040-02", json.get("mes").asString());
-        assertEquals(0, new BigDecimal("15.15").compareTo(json.get("totalDespesas").decimalValue()));
+        assertEquals(0, new BigDecimal("5.05").compareTo(json.get("totalDespesas").decimalValue()));
         assertEquals(0, new BigDecimal("30.30").compareTo(json.get("totalReceitas").decimalValue()));
-        assertEquals(0, new BigDecimal("15.15").compareTo(json.get("diferenca").decimalValue()));
-        assertEquals(3, json.get("lancamentos").size());
-        assertEquals("2040-02-01", json.get("lancamentos").get(0).get("dataVencimento").asString());
-        assertEquals("2040-03-01", json.get("lancamentos").get(2).get("dataVencimento").asString());
-        assertEquals("2040-02-29", json.get("lancamentos").get(2).get("dataPrevisaoPagamento").asString());
+        assertEquals(0, new BigDecimal("25.25").compareTo(json.get("diferenca").decimalValue()));
+        assertEquals(2, json.get("lancamentos").size());
+        assertEquals("2040-02-15", json.get("lancamentos").get(0).get("dataVencimento").asString());
+        assertEquals("2040-03-01", json.get("lancamentos").get(1).get("dataVencimento").asString());
+        assertEquals("2040-02-29", json.get("lancamentos").get(1).get("dataPrevisaoPagamento").asString());
+        var marco = enviarJson(client, token, "GET", base + "2040-03", null);
+        assertEquals(200, marco.statusCode());
+        assertEquals(0, new BigDecimal("2010.10").compareTo(JsonMapper.builder().build().readTree(marco.body()).get("totalDespesas").decimalValue()));
         for (var lancamento : json.get("lancamentos")) {
             assertEquals(autenticado.getId().longValue(), lancamento.get("usuarioId").asLong());
             assertNotEquals(receita.longValue(), lancamento.get("id").asLong());

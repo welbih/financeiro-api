@@ -170,9 +170,10 @@ o resumo completo, incluindo lancamentos sem categoria. Categoria inexistente
 ou de outro usuario retorna totais zerados e lista vazia (200). IDs zero, negativos
 ou invalidos retornam 400. O contrato da resposta permanece igual.
 
-O parametro `mes` e obrigatorio no formato `AAAA-MM`, incluindo o ano. O mes
-e determinado por `dataPrevisaoPagamento`, quando informada; caso contrario,
-usa `dataVencimento`. A data de pagamento efetivo nao altera esse agrupamento.
+O parametro `mes` e obrigatorio no formato `AAAA-MM`, incluindo o ano. Para
+lancamentos pagos ou recebidos, o mes e determinado por `dataPagamento`.
+Para pendentes, usa `dataPrevisaoPagamento`, quando informada; caso contrario,
+`dataVencimento`. A ordenacao tambem usa essa data efetiva, seguida pelo id.
 Inclui lancamentos pagos e pendentes do usuario autenticado, sem paginacao,
 ordenados pela data usada no agrupamento e ID. `diferenca = totalReceitas - totalDespesas` e
 pode ser negativa. As somas usam BigDecimal, sem conversao para ponto flutuante.

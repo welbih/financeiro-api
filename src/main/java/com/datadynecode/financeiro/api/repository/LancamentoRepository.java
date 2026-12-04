@@ -14,14 +14,16 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.repository.query.Param;
 
 public interface LancamentoRepository extends JpaRepository<Lancamento, Long> {
+    String DATA_EFETIVA = "(case when lancamento.pago = true then lancamento.dataPagamento "
+        + "else coalesce(lancamento.dataPrevisaoPagamento, lancamento.dataVencimento) end)";
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
         update Lancamento lancamento set lancamento.pago = true, lancamento.dataPagamento = :data
         where lancamento.usuario.id = :usuarioId and lancamento.pago = false
           and lancamento.tipoLancamento = :tipo
           and ((:categoriaId is null and lancamento.categoria is null) or lancamento.categoria.id = :categoriaId)
-          and coalesce(lancamento.dataPrevisaoPagamento, lancamento.dataVencimento) between :inicio and :fim
-        """)
+        """ + " and " + DATA_EFETIVA + " between :inicio and :fim")
     int pagarPendentesPorCategoria(@Param("usuarioId") Long usuarioId, @Param("categoriaId") Long categoriaId,
         @Param("tipo") TipoLancamento tipo, @Param("inicio") LocalDate inicio, @Param("fim") LocalDate fim,
         @Param("data") LocalDate data);
@@ -38,9 +40,8 @@ public interface LancamentoRepository extends JpaRepository<Lancamento, Long> {
         select lancamento from Lancamento lancamento
         left join fetch lancamento.categoria
         where lancamento.usuario.id = :usuarioId
-          and coalesce(lancamento.dataPrevisaoPagamento, lancamento.dataVencimento) between :inicio and :fim
-        order by coalesce(lancamento.dataPrevisaoPagamento, lancamento.dataVencimento), lancamento.id
-        """)
+        """ + " and " + DATA_EFETIVA + " between :inicio and :fim"
+        + " order by " + DATA_EFETIVA + ", lancamento.id")
     List<Lancamento> findPorPeriodo(
         @Param("usuarioId") Long usuarioId, @Param("inicio") LocalDate inicio, @Param("fim") LocalDate fim);
 
@@ -48,9 +49,8 @@ public interface LancamentoRepository extends JpaRepository<Lancamento, Long> {
         select lancamento from Lancamento lancamento
         left join fetch lancamento.categoria
         where lancamento.usuario.id = :usuarioId and lancamento.categoria.id = :categoriaId
-          and coalesce(lancamento.dataPrevisaoPagamento, lancamento.dataVencimento) between :inicio and :fim
-        order by coalesce(lancamento.dataPrevisaoPagamento, lancamento.dataVencimento), lancamento.id
-        """)
+        """ + " and " + DATA_EFETIVA + " between :inicio and :fim"
+        + " order by " + DATA_EFETIVA + ", lancamento.id")
     List<Lancamento> findPorPeriodoECategoria(@Param("usuarioId") Long usuarioId, @Param("inicio") LocalDate inicio,
         @Param("fim") LocalDate fim, @Param("categoriaId") Long categoriaId);
 
@@ -59,9 +59,8 @@ public interface LancamentoRepository extends JpaRepository<Lancamento, Long> {
             then lancamento.valor else -lancamento.valor end), 0)
         from Lancamento lancamento
         where lancamento.usuario.id = :usuarioId
-          and coalesce(lancamento.dataPrevisaoPagamento, lancamento.dataVencimento) >= :inicio
-          and coalesce(lancamento.dataPrevisaoPagamento, lancamento.dataVencimento) < :fimExclusivo
-        """)
+        """ + " and " + DATA_EFETIVA + " >= :inicio"
+        + " and " + DATA_EFETIVA + " < :fimExclusivo")
     BigDecimal calcularResultadoEntre(@Param("usuarioId") Long usuarioId,
         @Param("inicio") LocalDate inicio, @Param("fimExclusivo") LocalDate fimExclusivo,
         @Param("tipoReceita") TipoLancamento tipoReceita);
