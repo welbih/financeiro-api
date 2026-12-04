@@ -460,11 +460,6 @@ class OAuth2SecurityTests {
         mvc.perform(post("/oauth2/token").with(httpBasic("test-client", "test-secret"))
                 .param("grant_type", "refresh_token").param("refresh_token", refresh).param("scope", "api.write"))
             .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_scope"));
-        var authorizations = context.getBean(org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService.class);
-        var authorization = authorizations.findByToken(antigo, org.springframework.security.oauth2.server.authorization.OAuth2TokenType.ACCESS_TOKEN);
-        authorizations.save(org.springframework.security.oauth2.server.authorization.OAuth2Authorization.from(authorization)
-            .token(new org.springframework.security.oauth2.core.OAuth2AccessToken(org.springframework.security.oauth2.core.OAuth2AccessToken.TokenType.BEARER,
-                antigo, java.time.Instant.now().minusSeconds(120), java.time.Instant.now().minusSeconds(60))).build());
         String renovado = mvc.perform(post("/oauth2/token").with(httpBasic("test-client", "test-secret"))
                 .param("grant_type", "refresh_token").param("refresh_token", refresh))
             .andExpect(status().isOk()).andExpect(jsonPath("$.expires_in").isNumber())
@@ -504,6 +499,35 @@ class OAuth2SecurityTests {
         mvc.perform(post("/oauth2/token").with(httpBasic("test-client", "test-secret"))
                 .param("grant_type", "refresh_token").param("refresh_token", refresh))
             .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_grant"));
+    }
+
+    @Test
+    void refreshAindaValidoNaoRenovaAccessTokenExpiradoOuRevogado() throws Exception {
+        var authorizations = context.getBean(org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService.class);
+        for (boolean expirado : new boolean[]{true, false}) {
+            String access = emitirToken();
+            var authorization = authorizations.findByToken(access, org.springframework.security.oauth2.server.authorization.OAuth2TokenType.ACCESS_TOKEN);
+            String refresh = authorization.getRefreshToken().getToken().getTokenValue();
+            var alterada = org.springframework.security.oauth2.server.authorization.OAuth2Authorization.from(authorization);
+            if (expirado) {
+                alterada.token(new org.springframework.security.oauth2.core.OAuth2AccessToken(
+                    org.springframework.security.oauth2.core.OAuth2AccessToken.TokenType.BEARER,
+                    access, java.time.Instant.now().minusSeconds(120), java.time.Instant.now().minusSeconds(1)));
+            } else {
+                alterada.token(authorization.getAccessToken().getToken(), metadata -> metadata.put(
+                    org.springframework.security.oauth2.server.authorization.OAuth2Authorization.Token.INVALIDATED_METADATA_NAME, true));
+            }
+            authorizations.save(alterada.build());
+            assertTrue(authorizations.findByToken(refresh,
+                org.springframework.security.oauth2.server.authorization.OAuth2TokenType.REFRESH_TOKEN).getRefreshToken().isActive());
+            mvc.perform(post("/oauth2/token").with(httpBasic("test-client", "test-secret"))
+                    .param("grant_type", "refresh_token").param("refresh_token", refresh))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_grant"));
+            var preservada = authorizations.findByToken(refresh,
+                org.springframework.security.oauth2.server.authorization.OAuth2TokenType.REFRESH_TOKEN);
+            assertEquals(access, preservada.getAccessToken().getToken().getTokenValue());
+            assertEquals(refresh, preservada.getRefreshToken().getToken().getTokenValue());
+        }
     }
 
     @Test

@@ -173,6 +173,19 @@ class FinanceiroApiApplicationIT {
             .header("Content-Type", "application/x-www-form-urlencoded")
             .POST(HttpRequest.BodyPublishers.ofString("grant_type=refresh_token&refresh_token=" + refreshNovo)).build();
         assertEquals(400, client.send(aposLogout, HttpResponse.BodyHandlers.ofString()).statusCode());
+        var sessaoExpirada = mapper.readTree(client.send(login, HttpResponse.BodyHandlers.ofString()).body());
+        String accessExpirado = sessaoExpirada.get("access_token").asString();
+        String refreshValido = sessaoExpirada.get("refresh_token").asString();
+        jdbc.update("UPDATE oauth2_authorization SET access_token_issued_at = CURRENT_TIMESTAMP - INTERVAL '2 minutes', access_token_expires_at = CURRENT_TIMESTAMP - INTERVAL '1 second' WHERE access_token_value = ?", accessExpirado);
+        assertTrue(authorizations.findByToken(refreshValido, OAuth2TokenType.REFRESH_TOKEN).getRefreshToken().isActive());
+        HttpRequest renovarExpirado = HttpRequest.newBuilder(login.uri())
+            .header("Authorization", login.headers().firstValue("Authorization").orElseThrow())
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .POST(HttpRequest.BodyPublishers.ofString("grant_type=refresh_token&refresh_token=" + refreshValido)).build();
+        var negado = client.send(renovarExpirado, HttpResponse.BodyHandlers.ofString());
+        assertEquals(400, negado.statusCode(), negado.body());
+        assertEquals("invalid_grant", mapper.readTree(negado.body()).get("error").asString());
+        assertEquals(accessExpirado, authorizations.findByToken(refreshValido, OAuth2TokenType.REFRESH_TOKEN).getAccessToken().getToken().getTokenValue());
     }
 
     private void validarAdministracaoUsuarios(HttpClient client, HttpRequest login, Usuario admin, Usuario maria) throws Exception {

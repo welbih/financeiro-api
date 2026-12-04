@@ -124,6 +124,15 @@ public class AuthorizationServerConfig {
         JwtGenerator generator = new JwtGenerator(new NimbusJwtEncoder(jwkSource));
         generator.setJwtCustomizer(context -> {
             if (OAuth2TokenType.ACCESS_TOKEN.equals(context.getTokenType())) {
+                if (AuthorizationGrantType.REFRESH_TOKEN.equals(context.getAuthorizationGrantType())) {
+                    OAuth2Authorization authorization = context.getAuthorization();
+                    var accessToken = authorization == null ? null : authorization.getAccessToken();
+                    if (accessToken == null || !accessToken.isActive()
+                            || accessToken.getToken().getExpiresAt() == null
+                            || !accessToken.getToken().getExpiresAt().isAfter(java.time.Instant.now())) {
+                        throw new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_GRANT);
+                    }
+                }
                 org.springframework.security.core.userdetails.UserDetails usuarioAtual;
                 try {
                     usuarioAtual = userDetailsService.loadUserByUsername(context.getPrincipal().getName());

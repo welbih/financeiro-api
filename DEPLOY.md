@@ -126,6 +126,8 @@ para as requisicoes autenticadas. O login tambem emite refresh token; configure
 `REFRESH_TOKEN_DURATION` em segundos (padrao: 604800, sete dias). Sua persistencia
 usa a tabela OAuth2 existente, sem nova migration. O logout revoga ambos os tokens
 da sessao. A renovacao usa `POST /oauth2/token` com `grant_type=refresh_token`.
+Ela so e permitida enquanto o access token vigente estiver ativo e nao expirado;
+apos esse prazo, e necessario novo login, mesmo se o refresh token ainda for valido.
 O grant personalizado e para clientes confiaveis;
 um client-secret nao pode ser protegido em codigo de frontend publico.
 

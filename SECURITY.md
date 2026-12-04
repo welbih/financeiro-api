@@ -4,7 +4,7 @@
 
 O login existente continua usando o grant personalizado de senha, mas passa a
 retornar tambem `refresh_token`. Para renovar sem informar usuario e senha,
-use o endpoint OAuth2 existente, mesmo com o access token expirado:
+use o endpoint OAuth2 existente antes de o access token vigente expirar:
 
 ```http
 POST /oauth2/token
@@ -22,6 +22,14 @@ refresh_token=<refresh_token recebido no login ou na ultima renovacao>
 Nao envie Bearer token nessa chamada. A autenticacao do cliente usa o mesmo
 CLIENT_ID e CLIENT_SECRET do login. `scope` e opcional; se informado, deve ser
 um subconjunto dos escopos originalmente concedidos.
+
+A renovacao exige que o access token vigente da autorizacao ainda esteja ativo
+e dentro do prazo de expiracao, alem de um refresh token valido. A verificacao
+usa o estado persistido no servidor, sem exigir o envio do access token no body.
+Se ele estiver expirado ou revogado, retorna 400 `invalid_grant`, sem emitir nem
+substituir tokens. Nesse caso e necessario fazer login novamente. Com a configuracao
+de 30 minutos, o frontend deve renovar antes de completar esse prazo; nao deve
+aguardar o primeiro 401 por expiracao para tentar renovar.
 
 Exemplo ilustrativo de resposta 200:
 
@@ -44,7 +52,8 @@ concorrentes com o mesmo refresh token. Outras sessoes do usuario permanecem val
 `JWT_DURATION=1800` para 30 minutos, conforme o exemplo de configuracao.
 `REFRESH_TOKEN_DURATION` define a validade do refresh token em segundos, com
 padrao 604800 (sete dias). Cada refresh token novo tem essa validade a partir
-da emissao. Tokens invalidos, expirados ou revogados retornam 400 `invalid_grant`;
+da emissao, mas sua utilizacao continua limitada pela validade do access token
+vigente. Tokens invalidos, expirados ou revogados retornam 400 `invalid_grant`;
 cliente invalido retorna 401 `invalid_client`; ampliacao de escopo retorna
 400 `invalid_scope`. Nesses casos nao ha renovacao; quando o refresh token nao
 for mais valido, faca um novo login.
