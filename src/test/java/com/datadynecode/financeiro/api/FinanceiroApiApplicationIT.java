@@ -218,6 +218,38 @@ class FinanceiroApiApplicationIT {
         assertEquals(200, todos.statusCode());
         assertEquals(jdbc.queryForObject("SELECT COUNT(*) FROM lancamentos WHERE usuario_id = ?", Long.class, usuario.getId()).longValue(),
             mapper.readTree(todos.body()).get("totalElements").asLong());
+        jdbc.update("UPDATE lancamentos SET data_previsao_pagamento = DATE '2150-01-31' WHERE categoria_id = ? AND descricao = 'Filtro B'", categoria);
+        jdbc.update("UPDATE lancamentos SET pago = true, data_pagamento = DATE '2026-11-01' WHERE categoria_id = ? AND descricao = 'Filtro A'", categoria);
+        jdbc.update("""
+            INSERT INTO lancamentos(usuario_id, categoria_id, tipo_lancamento, descricao, valor, data_vencimento, data_previsao_pagamento)
+            VALUES (?, ?, 'DESPESA', 'Previsao fora do mes', 500, DATE '2150-01-15', DATE '2150-02-01'),
+                   (?, NULL, 'DESPESA', 'Sem categoria', 1000, DATE '2150-01-15', NULL)
+            """, usuario.getId(), categoria, usuario.getId());
+        inserirParaResumo(usuario, "DESPESA", "99", "2150-01-15");
+        inserirParaResumo(outro, "DESPESA", "1111", "2150-01-15");
+        Long receitaId = inserirParaResumo(usuario, "RECEITA", "80.15", "2150-01-15");
+        Long categoriaReceita = jdbc.queryForObject("SELECT categoria_id FROM lancamentos WHERE id = ?", Long.class, receitaId);
+        String resumoUrl = base + "/resumo-mensal?mes=2150-01";
+        var resumo = enviarJson(client, token, "GET", resumoUrl + "&categoriaId=" + categoria, null);
+        assertEquals(200, resumo.statusCode(), resumo.body());
+        var dados = mapper.readTree(resumo.body());
+        assertEquals(2, dados.get("lancamentos").size());
+        assertEquals(0, new BigDecimal("30.00").compareTo(dados.get("totalDespesas").decimalValue()));
+        assertEquals(0, dados.get("totalReceitas").decimalValue().signum());
+        assertEquals(0, new BigDecimal("-30.00").compareTo(dados.get("diferenca").decimalValue()));
+        var receitas = enviarJson(client, token, "GET", resumoUrl + "&categoriaId=" + categoriaReceita, null);
+        assertEquals(0, new BigDecimal("80.15").compareTo(mapper.readTree(receitas.body()).get("totalReceitas").decimalValue()));
+        var semFiltro = enviarJson(client, token, "GET", resumoUrl, null);
+        assertEquals(0, new BigDecimal("1129.00").compareTo(mapper.readTree(semFiltro.body()).get("totalDespesas").decimalValue()));
+        for (Long id : new Long[]{categoriaAlheia, Long.MAX_VALUE}) {
+            var vazio = enviarJson(client, token, "GET", resumoUrl + "&categoriaId=" + id, null);
+            assertEquals(200, vazio.statusCode());
+            var jsonVazio = mapper.readTree(vazio.body());
+            assertTrue(jsonVazio.get("lancamentos").isEmpty());
+            assertEquals(0, jsonVazio.get("totalReceitas").decimalValue().signum());
+            assertEquals(0, jsonVazio.get("totalDespesas").decimalValue().signum());
+            assertEquals(0, jsonVazio.get("diferenca").decimalValue().signum());
+        }
     }
 
     private void validarAdministracaoUsuarios(HttpClient client, HttpRequest login, Usuario admin, Usuario maria) throws Exception {

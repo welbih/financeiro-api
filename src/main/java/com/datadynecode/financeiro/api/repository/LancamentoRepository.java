@@ -45,6 +45,16 @@ public interface LancamentoRepository extends JpaRepository<Lancamento, Long> {
         @Param("usuarioId") Long usuarioId, @Param("inicio") LocalDate inicio, @Param("fim") LocalDate fim);
 
     @Query("""
+        select lancamento from Lancamento lancamento
+        left join fetch lancamento.categoria
+        where lancamento.usuario.id = :usuarioId and lancamento.categoria.id = :categoriaId
+          and coalesce(lancamento.dataPrevisaoPagamento, lancamento.dataVencimento) between :inicio and :fim
+        order by coalesce(lancamento.dataPrevisaoPagamento, lancamento.dataVencimento), lancamento.id
+        """)
+    List<Lancamento> findPorPeriodoECategoria(@Param("usuarioId") Long usuarioId, @Param("inicio") LocalDate inicio,
+        @Param("fim") LocalDate fim, @Param("categoriaId") Long categoriaId);
+
+    @Query("""
         select coalesce(sum(case when lancamento.tipoLancamento = :tipoReceita
             then lancamento.valor else -lancamento.valor end), 0)
         from Lancamento lancamento

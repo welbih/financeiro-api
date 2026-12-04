@@ -162,6 +162,14 @@ no PostgreSQL, com remocao restrita. Novos usuarios criam suas categorias pelo C
 `GET /lancamentos/resumo-mensal?mes=2026-12` exige Bearer Token e retorna:
 `mes`, `totalDespesas`, `totalReceitas`, `diferenca` e `lancamentos`.
 
+Aceita tambem `categoriaId` opcional:
+`GET /lancamentos/resumo-mensal?mes=2026-12&categoriaId=30`.
+O filtro e aplicado no banco antes de calcular todos os totais e a diferenca,
+e a lista contem somente lancamentos dessa categoria. Sem o parametro, mantem
+o resumo completo, incluindo lancamentos sem categoria. Categoria inexistente
+ou de outro usuario retorna totais zerados e lista vazia (200). IDs zero, negativos
+ou invalidos retornam 400. O contrato da resposta permanece igual.
+
 O parametro `mes` e obrigatorio no formato `AAAA-MM`, incluindo o ano. O mes
 e determinado por `dataPrevisaoPagamento`, quando informada; caso contrario,
 usa `dataVencimento`. A data de pagamento efetivo nao altera esse agrupamento.

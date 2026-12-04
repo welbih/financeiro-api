@@ -86,10 +86,11 @@ public class LancamentoService {
     }
 
     @Transactional(readOnly = true)
-    public ResumoMensalLancamentosResponse resumirMes(String emailAutenticado, YearMonth mes) {
+    public ResumoMensalLancamentosResponse resumirMes(String emailAutenticado, YearMonth mes, Long categoriaId) {
         Usuario usuario = buscarUsuario(emailAutenticado);
-        List<Lancamento> lancamentos = lancamentoRepository.findPorPeriodo(
-            usuario.getId(), mes.atDay(1), mes.atEndOfMonth());
+        List<Lancamento> lancamentos = categoriaId == null
+            ? lancamentoRepository.findPorPeriodo(usuario.getId(), mes.atDay(1), mes.atEndOfMonth())
+            : lancamentoRepository.findPorPeriodoECategoria(usuario.getId(), mes.atDay(1), mes.atEndOfMonth(), categoriaId);
         BigDecimal despesas = BigDecimal.ZERO.setScale(2);
         BigDecimal receitas = BigDecimal.ZERO.setScale(2);
         for (Lancamento lancamento : lancamentos) {

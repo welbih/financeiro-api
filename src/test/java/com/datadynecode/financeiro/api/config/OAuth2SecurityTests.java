@@ -308,6 +308,25 @@ class OAuth2SecurityTests {
     }
 
     @Test
+    void resumoMensalAceitaFiltroCategoriaEValidaId() throws Exception {
+        var service = context.getBean(LancamentoService.class);
+        var mes = java.time.YearMonth.of(2026, 12);
+        org.mockito.Mockito.when(service.resumirMes("dono@example.com", mes, 30L)).thenReturn(
+            new com.datadynecode.financeiro.api.dto.ResumoMensalLancamentosResponse("2026-12",
+                java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, java.util.List.of()));
+        mvc.perform(get("/lancamentos/resumo-mensal?mes=2026-12&categoriaId=30")
+                .with(jwt().jwt(token -> token.subject("dono@example.com"))))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.mes").value("2026-12"))
+            .andExpect(jsonPath("$.lancamentos").isEmpty());
+        for (String id : new String[]{"0", "-1", "invalido"}) {
+            mvc.perform(get("/lancamentos/resumo-mensal?mes=2026-12&categoriaId=" + id).with(jwt()))
+                .andExpect(status().isBadRequest());
+        }
+        mvc.perform(get("/lancamentos/resumo-mensal?mes=2026-12&categoriaId=30"))
+            .andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void atualizacaoERemocaoUsamIdEUsuarioAutenticado() throws Exception {
         var service = context.getBean(LancamentoService.class);
         org.mockito.Mockito.clearInvocations(service);
@@ -338,7 +357,7 @@ class OAuth2SecurityTests {
     @Test
     void resumoMensalUsaMesEUsuarioAutenticado() throws Exception {
         var service = context.getBean(LancamentoService.class);
-        org.mockito.Mockito.when(service.resumirMes("dono@example.com", java.time.YearMonth.of(2026, 12)))
+        org.mockito.Mockito.when(service.resumirMes("dono@example.com", java.time.YearMonth.of(2026, 12), null))
             .thenReturn(new com.datadynecode.financeiro.api.dto.ResumoMensalLancamentosResponse(
                 "2026-12", new java.math.BigDecimal("0.00"), new java.math.BigDecimal("0.00"),
                 new java.math.BigDecimal("0.00"), java.util.List.of()));
@@ -349,7 +368,7 @@ class OAuth2SecurityTests {
             .andExpect(jsonPath("$.totalReceitas").value(0))
             .andExpect(jsonPath("$.diferenca").value(0))
             .andExpect(jsonPath("$.lancamentos").isArray());
-        org.mockito.Mockito.verify(service).resumirMes("dono@example.com", java.time.YearMonth.of(2026, 12));
+        org.mockito.Mockito.verify(service).resumirMes("dono@example.com", java.time.YearMonth.of(2026, 12), null);
     }
 
     @Test

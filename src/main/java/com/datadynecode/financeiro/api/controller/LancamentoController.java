@@ -58,8 +58,9 @@ public class LancamentoController {
 
     @GetMapping("/resumo-mensal")
     public ResumoMensalLancamentosResponse resumirMes(@AuthenticationPrincipal Jwt jwt,
-            @RequestParam @DateTimeFormat(pattern = "uuuu-MM") YearMonth mes) {
-        return lancamentoService.resumirMes(jwt.getSubject(), mes);
+            @RequestParam @DateTimeFormat(pattern = "uuuu-MM") YearMonth mes,
+            @RequestParam(required = false) @Positive Long categoriaId) {
+        return lancamentoService.resumirMes(jwt.getSubject(), mes, categoriaId);
     }
 
     @PatchMapping("/{id}/pagar")
