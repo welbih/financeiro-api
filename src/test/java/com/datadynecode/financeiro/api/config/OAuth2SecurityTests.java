@@ -285,13 +285,45 @@ class OAuth2SecurityTests {
     @Test
     void listagemUsaUsuarioDoJwtEValidaPaginacao() throws Exception {
         var service = context.getBean(LancamentoService.class);
-        org.mockito.Mockito.when(service.listar("dono@example.com", 0, 20)).thenReturn(
+        org.mockito.Mockito.when(service.listar("dono@example.com", 0, 20, null)).thenReturn(
             new com.datadynecode.financeiro.api.dto.LancamentoPageResponse(java.util.List.of(), 0, 20, 0, 0));
         mvc.perform(get("/lancamentos").with(jwt().jwt(token -> token.subject("dono@example.com"))))
             .andExpect(status().isOk()).andExpect(jsonPath("$.content").isArray())
             .andExpect(jsonPath("$.page").value(0)).andExpect(jsonPath("$.size").value(20));
         mvc.perform(get("/lancamentos?page=-1").with(jwt())).andExpect(status().isBadRequest());
         mvc.perform(get("/lancamentos?size=101").with(jwt())).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void listagemAceitaCategoriaERejeitaIdInvalido() throws Exception {
+        var service = context.getBean(LancamentoService.class);
+        org.mockito.Mockito.when(service.listar("dono@example.com", 0, 20, 30L)).thenReturn(
+            new com.datadynecode.financeiro.api.dto.LancamentoPageResponse(java.util.List.of(), 0, 20, 0, 0));
+        mvc.perform(get("/lancamentos?categoriaId=30").with(jwt().jwt(token -> token.subject("dono@example.com"))))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+        for (String id : new String[]{"0", "-1", "invalido"}) {
+            mvc.perform(get("/lancamentos?categoriaId=" + id).with(jwt())).andExpect(status().isBadRequest());
+        }
+        mvc.perform(get("/lancamentos?categoriaId=30")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void resumoMensalAceitaFiltroCategoriaEValidaId() throws Exception {
+        var service = context.getBean(LancamentoService.class);
+        var mes = java.time.YearMonth.of(2026, 12);
+        org.mockito.Mockito.when(service.resumirMes("dono@example.com", mes, 30L)).thenReturn(
+            new com.datadynecode.financeiro.api.dto.ResumoMensalLancamentosResponse("2026-12",
+                java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, java.util.List.of()));
+        mvc.perform(get("/lancamentos/resumo-mensal?mes=2026-12&categoriaId=30")
+                .with(jwt().jwt(token -> token.subject("dono@example.com"))))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.mes").value("2026-12"))
+            .andExpect(jsonPath("$.lancamentos").isEmpty());
+        for (String id : new String[]{"0", "-1", "invalido"}) {
+            mvc.perform(get("/lancamentos/resumo-mensal?mes=2026-12&categoriaId=" + id).with(jwt()))
+                .andExpect(status().isBadRequest());
+        }
+        mvc.perform(get("/lancamentos/resumo-mensal?mes=2026-12&categoriaId=30"))
+            .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -325,7 +357,7 @@ class OAuth2SecurityTests {
     @Test
     void resumoMensalUsaMesEUsuarioAutenticado() throws Exception {
         var service = context.getBean(LancamentoService.class);
-        org.mockito.Mockito.when(service.resumirMes("dono@example.com", java.time.YearMonth.of(2026, 12)))
+        org.mockito.Mockito.when(service.resumirMes("dono@example.com", java.time.YearMonth.of(2026, 12), null))
             .thenReturn(new com.datadynecode.financeiro.api.dto.ResumoMensalLancamentosResponse(
                 "2026-12", new java.math.BigDecimal("0.00"), new java.math.BigDecimal("0.00"),
                 new java.math.BigDecimal("0.00"), java.util.List.of()));
@@ -336,7 +368,7 @@ class OAuth2SecurityTests {
             .andExpect(jsonPath("$.totalReceitas").value(0))
             .andExpect(jsonPath("$.diferenca").value(0))
             .andExpect(jsonPath("$.lancamentos").isArray());
-        org.mockito.Mockito.verify(service).resumirMes("dono@example.com", java.time.YearMonth.of(2026, 12));
+        org.mockito.Mockito.verify(service).resumirMes("dono@example.com", java.time.YearMonth.of(2026, 12), null);
     }
 
     @Test
@@ -460,11 +492,6 @@ class OAuth2SecurityTests {
         mvc.perform(post("/oauth2/token").with(httpBasic("test-client", "test-secret"))
                 .param("grant_type", "refresh_token").param("refresh_token", refresh).param("scope", "api.write"))
             .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_scope"));
-        var authorizations = context.getBean(org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService.class);
-        var authorization = authorizations.findByToken(antigo, org.springframework.security.oauth2.server.authorization.OAuth2TokenType.ACCESS_TOKEN);
-        authorizations.save(org.springframework.security.oauth2.server.authorization.OAuth2Authorization.from(authorization)
-            .token(new org.springframework.security.oauth2.core.OAuth2AccessToken(org.springframework.security.oauth2.core.OAuth2AccessToken.TokenType.BEARER,
-                antigo, java.time.Instant.now().minusSeconds(120), java.time.Instant.now().minusSeconds(60))).build());
         String renovado = mvc.perform(post("/oauth2/token").with(httpBasic("test-client", "test-secret"))
                 .param("grant_type", "refresh_token").param("refresh_token", refresh))
             .andExpect(status().isOk()).andExpect(jsonPath("$.expires_in").isNumber())
@@ -504,6 +531,35 @@ class OAuth2SecurityTests {
         mvc.perform(post("/oauth2/token").with(httpBasic("test-client", "test-secret"))
                 .param("grant_type", "refresh_token").param("refresh_token", refresh))
             .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_grant"));
+    }
+
+    @Test
+    void refreshAindaValidoNaoRenovaAccessTokenExpiradoOuRevogado() throws Exception {
+        var authorizations = context.getBean(org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService.class);
+        for (boolean expirado : new boolean[]{true, false}) {
+            String access = emitirToken();
+            var authorization = authorizations.findByToken(access, org.springframework.security.oauth2.server.authorization.OAuth2TokenType.ACCESS_TOKEN);
+            String refresh = authorization.getRefreshToken().getToken().getTokenValue();
+            var alterada = org.springframework.security.oauth2.server.authorization.OAuth2Authorization.from(authorization);
+            if (expirado) {
+                alterada.token(new org.springframework.security.oauth2.core.OAuth2AccessToken(
+                    org.springframework.security.oauth2.core.OAuth2AccessToken.TokenType.BEARER,
+                    access, java.time.Instant.now().minusSeconds(120), java.time.Instant.now().minusSeconds(1)));
+            } else {
+                alterada.token(authorization.getAccessToken().getToken(), metadata -> metadata.put(
+                    org.springframework.security.oauth2.server.authorization.OAuth2Authorization.Token.INVALIDATED_METADATA_NAME, true));
+            }
+            authorizations.save(alterada.build());
+            assertTrue(authorizations.findByToken(refresh,
+                org.springframework.security.oauth2.server.authorization.OAuth2TokenType.REFRESH_TOKEN).getRefreshToken().isActive());
+            mvc.perform(post("/oauth2/token").with(httpBasic("test-client", "test-secret"))
+                    .param("grant_type", "refresh_token").param("refresh_token", refresh))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("invalid_grant"));
+            var preservada = authorizations.findByToken(refresh,
+                org.springframework.security.oauth2.server.authorization.OAuth2TokenType.REFRESH_TOKEN);
+            assertEquals(access, preservada.getAccessToken().getToken().getTokenValue());
+            assertEquals(refresh, preservada.getRefreshToken().getToken().getTokenValue());
+        }
     }
 
     @Test

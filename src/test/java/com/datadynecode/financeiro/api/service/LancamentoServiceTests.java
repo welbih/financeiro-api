@@ -236,10 +236,25 @@ class LancamentoServiceTests {
             org.springframework.data.domain.Sort.by("dataVencimento", "id"));
         when(lancamentos.findByUsuarioId(10L, pageable)).thenReturn(
             new org.springframework.data.domain.PageImpl<>(java.util.List.of(lancamento), pageable, 1));
-        var response = service.listar("dono@example.com", 0, 20);
+        var response = service.listar("dono@example.com", 0, 20, null);
         assertEquals(1, response.totalElements());
         assertEquals(10L, response.content().getFirst().usuarioId());
         verify(lancamentos).findByUsuarioId(10L, pageable);
+    }
+
+    @Test
+    void filtraCategoriaNoBancoComPaginacaoEUsuario() {
+        Lancamento lancamento = existente();
+        var pageable = org.springframework.data.domain.PageRequest.of(1, 5,
+            org.springframework.data.domain.Sort.by("dataVencimento", "id"));
+        when(lancamentos.findByUsuarioIdAndCategoriaId(10L, 30L, pageable)).thenReturn(
+            new org.springframework.data.domain.PageImpl<>(java.util.List.of(lancamento), pageable, 6));
+        var response = service.listar("dono@example.com", 1, 5, 30L);
+        assertEquals(6, response.totalElements());
+        assertEquals(2, response.totalPages());
+        assertEquals(30L, response.content().getFirst().categoriaId());
+        verify(lancamentos).findByUsuarioIdAndCategoriaId(10L, 30L, pageable);
+        verify(lancamentos, never()).findByUsuarioId(any(), any());
     }
 
     @Test
@@ -307,7 +322,7 @@ class LancamentoServiceTests {
         when(lancamentos.findPorPeriodo(10L, mes.atDay(1), mes.atEndOfMonth()))
             .thenReturn(java.util.List.of(despesaPaga, despesaPendente, receita));
 
-        var response = service.resumirMes("dono@example.com", mes);
+        var response = service.resumirMes("dono@example.com", mes, null);
 
         assertEquals("2028-02", response.mes());
         assertEquals(new BigDecimal("150.30"), response.totalDespesas());
@@ -323,7 +338,7 @@ class LancamentoServiceTests {
         java.time.YearMonth mes = java.time.YearMonth.of(2026, 12);
         when(lancamentos.findPorPeriodo(any(), any(), any()))
             .thenReturn(java.util.List.of());
-        var response = service.resumirMes("dono@example.com", mes);
+        var response = service.resumirMes("dono@example.com", mes, null);
         assertEquals(new BigDecimal("0.00"), response.totalDespesas());
         assertEquals(new BigDecimal("0.00"), response.totalReceitas());
         assertEquals(new BigDecimal("0.00"), response.diferenca());
@@ -331,11 +346,28 @@ class LancamentoServiceTests {
     }
 
     @Test
+    void resumoFiltradoSomaSomenteLancamentosDaCategoriaSolicitada() {
+        var mes = java.time.YearMonth.of(2028, 2);
+        Lancamento pago = lancamentoResumo(21L, TipoLancamento.DESPESA, "10.10", mes.atDay(1));
+        pago.pagarEm(mes.atDay(1));
+        Lancamento pendente = lancamentoResumo(22L, TipoLancamento.DESPESA, "20.20", mes.atEndOfMonth());
+        when(lancamentos.findPorPeriodoECategoria(10L, mes.atDay(1), mes.atEndOfMonth(), 30L))
+            .thenReturn(java.util.List.of(pago, pendente));
+        var response = service.resumirMes("dono@example.com", mes, 30L);
+        assertEquals(new BigDecimal("30.30"), response.totalDespesas());
+        assertEquals(new BigDecimal("0.00"), response.totalReceitas());
+        assertEquals(new BigDecimal("-30.30"), response.diferenca());
+        assertEquals(2, response.lancamentos().size());
+        verify(lancamentos).findPorPeriodoECategoria(10L, mes.atDay(1), mes.atEndOfMonth(), 30L);
+        verify(lancamentos, never()).findPorPeriodo(any(), any(), any());
+    }
+
+    @Test
     void resumoPermiteSaldoNegativoQuandoNaoHaReceita() {
         java.time.YearMonth mes = java.time.YearMonth.of(2026, 12);
         when(lancamentos.findPorPeriodo(any(), any(), any()))
             .thenReturn(java.util.List.of(lancamentoResumo(20L, TipoLancamento.DESPESA, "10.25", mes.atDay(1))));
-        var response = service.resumirMes("dono@example.com", mes);
+        var response = service.resumirMes("dono@example.com", mes, null);
         assertEquals(new BigDecimal("-10.25"), response.diferenca());
         assertEquals(new BigDecimal("0.00"), response.totalReceitas());
     }

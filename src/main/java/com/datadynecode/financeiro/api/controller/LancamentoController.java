@@ -45,8 +45,9 @@ public class LancamentoController {
     @GetMapping
     public LancamentoPageResponse listar(@AuthenticationPrincipal Jwt jwt,
             @RequestParam(defaultValue = "0") @Min(0) int page,
-            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
-        return lancamentoService.listar(jwt.getSubject(), page, size);
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,
+            @RequestParam(required = false) @Positive Long categoriaId) {
+        return lancamentoService.listar(jwt.getSubject(), page, size, categoriaId);
     }
 
     @PutMapping("/{id}")
@@ -57,8 +58,9 @@ public class LancamentoController {
 
     @GetMapping("/resumo-mensal")
     public ResumoMensalLancamentosResponse resumirMes(@AuthenticationPrincipal Jwt jwt,
-            @RequestParam @DateTimeFormat(pattern = "uuuu-MM") YearMonth mes) {
-        return lancamentoService.resumirMes(jwt.getSubject(), mes);
+            @RequestParam @DateTimeFormat(pattern = "uuuu-MM") YearMonth mes,
+            @RequestParam(required = false) @Positive Long categoriaId) {
+        return lancamentoService.resumirMes(jwt.getSubject(), mes, categoriaId);
     }
 
     @PatchMapping("/{id}/pagar")

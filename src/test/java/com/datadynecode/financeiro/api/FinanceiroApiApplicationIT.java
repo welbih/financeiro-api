@@ -130,6 +130,7 @@ class FinanceiroApiApplicationIT {
         validarTotaisPorCategoria(client, token, usuario, maria);
         validarRecorrencias(client, token, usuario);
         validarPagamento(client, token, usuario, maria);
+        validarFiltroCategoria(client, token, usuario, maria);
 
         var health = client.send(HttpRequest.newBuilder(URI.create(
             "http://localhost:" + port + "/actuator/health/readiness")).GET().build(), HttpResponse.BodyHandlers.ofString());
@@ -173,6 +174,82 @@ class FinanceiroApiApplicationIT {
             .header("Content-Type", "application/x-www-form-urlencoded")
             .POST(HttpRequest.BodyPublishers.ofString("grant_type=refresh_token&refresh_token=" + refreshNovo)).build();
         assertEquals(400, client.send(aposLogout, HttpResponse.BodyHandlers.ofString()).statusCode());
+        var sessaoExpirada = mapper.readTree(client.send(login, HttpResponse.BodyHandlers.ofString()).body());
+        String accessExpirado = sessaoExpirada.get("access_token").asString();
+        String refreshValido = sessaoExpirada.get("refresh_token").asString();
+        jdbc.update("UPDATE oauth2_authorization SET access_token_issued_at = CURRENT_TIMESTAMP - INTERVAL '2 minutes', access_token_expires_at = CURRENT_TIMESTAMP - INTERVAL '1 second' WHERE access_token_value = ?", accessExpirado);
+        assertTrue(authorizations.findByToken(refreshValido, OAuth2TokenType.REFRESH_TOKEN).getRefreshToken().isActive());
+        HttpRequest renovarExpirado = HttpRequest.newBuilder(login.uri())
+            .header("Authorization", login.headers().firstValue("Authorization").orElseThrow())
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .POST(HttpRequest.BodyPublishers.ofString("grant_type=refresh_token&refresh_token=" + refreshValido)).build();
+        var negado = client.send(renovarExpirado, HttpResponse.BodyHandlers.ofString());
+        assertEquals(400, negado.statusCode(), negado.body());
+        assertEquals("invalid_grant", mapper.readTree(negado.body()).get("error").asString());
+        assertEquals(accessExpirado, authorizations.findByToken(refreshValido, OAuth2TokenType.REFRESH_TOKEN).getAccessToken().getToken().getTokenValue());
+    }
+
+    private void validarFiltroCategoria(HttpClient client, String token, Usuario usuario, Usuario outro) throws Exception {
+        Long categoria = jdbc.queryForObject("INSERT INTO categorias(nome, tipo_lancamento, usuario_id) VALUES ('Filtro lancamentos', 'DESPESA', ?) RETURNING id", Long.class, usuario.getId());
+        jdbc.update("""
+            INSERT INTO lancamentos(usuario_id, categoria_id, tipo_lancamento, descricao, valor, data_vencimento)
+            VALUES (?, ?, 'DESPESA', 'Filtro A', 10, DATE '2150-01-01'),
+                   (?, ?, 'DESPESA', 'Filtro B', 20, DATE '2150-02-01')
+            """, usuario.getId(), categoria, usuario.getId(), categoria);
+        Long categoriaAlheia = categoriaPara(outro, TipoLancamento.DESPESA).getId();
+        String base = "http://localhost:" + port + "/lancamentos";
+        var mapper = JsonMapper.builder().build();
+        var filtrado = enviarJson(client, token, "GET", base + "?categoriaId=" + categoria + "&page=1&size=1", null);
+        assertEquals(200, filtrado.statusCode(), filtrado.body());
+        var json = mapper.readTree(filtrado.body());
+        assertEquals(2, json.get("totalElements").asInt());
+        assertEquals(2, json.get("totalPages").asInt());
+        assertEquals(1, json.get("content").size());
+        assertEquals(categoria.longValue(), json.get("content").get(0).get("categoriaId").asLong());
+        assertEquals(usuario.getId().longValue(), json.get("content").get(0).get("usuarioId").asLong());
+        assertEquals("Filtro B", json.get("content").get(0).get("descricao").asString());
+        for (Long id : new Long[]{categoriaAlheia, Long.MAX_VALUE}) {
+            var vazio = enviarJson(client, token, "GET", base + "?categoriaId=" + id, null);
+            assertEquals(200, vazio.statusCode());
+            assertEquals(0, mapper.readTree(vazio.body()).get("totalElements").asInt());
+            assertTrue(mapper.readTree(vazio.body()).get("content").isEmpty());
+        }
+        var todos = enviarJson(client, token, "GET", base, null);
+        assertEquals(200, todos.statusCode());
+        assertEquals(jdbc.queryForObject("SELECT COUNT(*) FROM lancamentos WHERE usuario_id = ?", Long.class, usuario.getId()).longValue(),
+            mapper.readTree(todos.body()).get("totalElements").asLong());
+        jdbc.update("UPDATE lancamentos SET data_previsao_pagamento = DATE '2150-01-31' WHERE categoria_id = ? AND descricao = 'Filtro B'", categoria);
+        jdbc.update("UPDATE lancamentos SET pago = true, data_pagamento = DATE '2026-11-01' WHERE categoria_id = ? AND descricao = 'Filtro A'", categoria);
+        jdbc.update("""
+            INSERT INTO lancamentos(usuario_id, categoria_id, tipo_lancamento, descricao, valor, data_vencimento, data_previsao_pagamento)
+            VALUES (?, ?, 'DESPESA', 'Previsao fora do mes', 500, DATE '2150-01-15', DATE '2150-02-01'),
+                   (?, NULL, 'DESPESA', 'Sem categoria', 1000, DATE '2150-01-15', NULL)
+            """, usuario.getId(), categoria, usuario.getId());
+        inserirParaResumo(usuario, "DESPESA", "99", "2150-01-15");
+        inserirParaResumo(outro, "DESPESA", "1111", "2150-01-15");
+        Long receitaId = inserirParaResumo(usuario, "RECEITA", "80.15", "2150-01-15");
+        Long categoriaReceita = jdbc.queryForObject("SELECT categoria_id FROM lancamentos WHERE id = ?", Long.class, receitaId);
+        String resumoUrl = base + "/resumo-mensal?mes=2150-01";
+        var resumo = enviarJson(client, token, "GET", resumoUrl + "&categoriaId=" + categoria, null);
+        assertEquals(200, resumo.statusCode(), resumo.body());
+        var dados = mapper.readTree(resumo.body());
+        assertEquals(2, dados.get("lancamentos").size());
+        assertEquals(0, new BigDecimal("30.00").compareTo(dados.get("totalDespesas").decimalValue()));
+        assertEquals(0, dados.get("totalReceitas").decimalValue().signum());
+        assertEquals(0, new BigDecimal("-30.00").compareTo(dados.get("diferenca").decimalValue()));
+        var receitas = enviarJson(client, token, "GET", resumoUrl + "&categoriaId=" + categoriaReceita, null);
+        assertEquals(0, new BigDecimal("80.15").compareTo(mapper.readTree(receitas.body()).get("totalReceitas").decimalValue()));
+        var semFiltro = enviarJson(client, token, "GET", resumoUrl, null);
+        assertEquals(0, new BigDecimal("1129.00").compareTo(mapper.readTree(semFiltro.body()).get("totalDespesas").decimalValue()));
+        for (Long id : new Long[]{categoriaAlheia, Long.MAX_VALUE}) {
+            var vazio = enviarJson(client, token, "GET", resumoUrl + "&categoriaId=" + id, null);
+            assertEquals(200, vazio.statusCode());
+            var jsonVazio = mapper.readTree(vazio.body());
+            assertTrue(jsonVazio.get("lancamentos").isEmpty());
+            assertEquals(0, jsonVazio.get("totalReceitas").decimalValue().signum());
+            assertEquals(0, jsonVazio.get("totalDespesas").decimalValue().signum());
+            assertEquals(0, jsonVazio.get("diferenca").decimalValue().signum());
+        }
     }
 
     private void validarAdministracaoUsuarios(HttpClient client, HttpRequest login, Usuario admin, Usuario maria) throws Exception {

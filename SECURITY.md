@@ -4,7 +4,7 @@
 
 O login existente continua usando o grant personalizado de senha, mas passa a
 retornar tambem `refresh_token`. Para renovar sem informar usuario e senha,
-use o endpoint OAuth2 existente, mesmo com o access token expirado:
+use o endpoint OAuth2 existente antes de o access token vigente expirar:
 
 ```http
 POST /oauth2/token
@@ -22,6 +22,14 @@ refresh_token=<refresh_token recebido no login ou na ultima renovacao>
 Nao envie Bearer token nessa chamada. A autenticacao do cliente usa o mesmo
 CLIENT_ID e CLIENT_SECRET do login. `scope` e opcional; se informado, deve ser
 um subconjunto dos escopos originalmente concedidos.
+
+A renovacao exige que o access token vigente da autorizacao ainda esteja ativo
+e dentro do prazo de expiracao, alem de um refresh token valido. A verificacao
+usa o estado persistido no servidor, sem exigir o envio do access token no body.
+Se ele estiver expirado ou revogado, retorna 400 `invalid_grant`, sem emitir nem
+substituir tokens. Nesse caso e necessario fazer login novamente. Com a configuracao
+de 30 minutos, o frontend deve renovar antes de completar esse prazo; nao deve
+aguardar o primeiro 401 por expiracao para tentar renovar.
 
 Exemplo ilustrativo de resposta 200:
 
@@ -44,7 +52,8 @@ concorrentes com o mesmo refresh token. Outras sessoes do usuario permanecem val
 `JWT_DURATION=1800` para 30 minutos, conforme o exemplo de configuracao.
 `REFRESH_TOKEN_DURATION` define a validade do refresh token em segundos, com
 padrao 604800 (sete dias). Cada refresh token novo tem essa validade a partir
-da emissao. Tokens invalidos, expirados ou revogados retornam 400 `invalid_grant`;
+da emissao, mas sua utilizacao continua limitada pela validade do access token
+vigente. Tokens invalidos, expirados ou revogados retornam 400 `invalid_grant`;
 cliente invalido retorna 401 `invalid_client`; ampliacao de escopo retorna
 400 `invalid_scope`. Nesses casos nao ha renovacao; quando o refresh token nao
 for mais valido, faca um novo login.
@@ -153,6 +162,14 @@ no PostgreSQL, com remocao restrita. Novos usuarios criam suas categorias pelo C
 `GET /lancamentos/resumo-mensal?mes=2026-12` exige Bearer Token e retorna:
 `mes`, `totalDespesas`, `totalReceitas`, `diferenca` e `lancamentos`.
 
+Aceita tambem `categoriaId` opcional:
+`GET /lancamentos/resumo-mensal?mes=2026-12&categoriaId=30`.
+O filtro e aplicado no banco antes de calcular todos os totais e a diferenca,
+e a lista contem somente lancamentos dessa categoria. Sem o parametro, mantem
+o resumo completo, incluindo lancamentos sem categoria. Categoria inexistente
+ou de outro usuario retorna totais zerados e lista vazia (200). IDs zero, negativos
+ou invalidos retornam 400. O contrato da resposta permanece igual.
+
 O parametro `mes` e obrigatorio no formato `AAAA-MM`, incluindo o ano. O mes
 e determinado por `dataPrevisaoPagamento`, quando informada; caso contrario,
 usa `dataVencimento`. A data de pagamento efetivo nao altera esse agrupamento.
@@ -171,13 +188,19 @@ autenticado, inclusive quando ele possui `ROLE_ADMIN`:
 
 | Metodo | Rota | Retorno |
 | --- | --- | --- |
-| GET | /lancamentos?page=0&size=20 | 200 com pagina dos proprios lancamentos |
+| GET | /lancamentos?page=0&size=20&categoriaId=30 | 200 com pagina dos proprios lancamentos, com filtro opcional por categoria |
 | PUT | /lancamentos/{id} | 200 com o lancamento atualizado |
 | DELETE | /lancamentos/{id} | 204 sem corpo |
 
 A listagem tem `content`, `page`, `size`, `totalElements` e `totalPages`.
 Paginas comecam em zero, `size` vai de 1 a 100 e a ordenacao e por vencimento
 e ID, ambos crescentes. Sem registros, retorna pagina vazia com `200`.
+
+O parametro opcional `categoriaId` filtra os lancamentos antes da paginacao e da
+contagem, sempre pelo usuario autenticado: `GET /lancamentos?categoriaId=30`.
+Sem o parametro, inclui todas as categorias e os lancamentos sem categoria.
+Categoria inexistente ou de outro usuario retorna pagina vazia (200). IDs zero,
+negativos ou invalidos retornam 400. O formato da resposta permanece igual.
 
 O PUT usa o mesmo JSON do cadastro e substitui todos os campos editaveis;
 envie os campos obrigatorios. Datas opcionais omitidas sao removidas e

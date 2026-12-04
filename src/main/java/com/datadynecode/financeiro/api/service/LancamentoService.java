@@ -64,11 +64,13 @@ public class LancamentoService {
     }
 
     @Transactional(readOnly = true)
-    public LancamentoPageResponse listar(String emailAutenticado, int page, int size) {
+    public LancamentoPageResponse listar(String emailAutenticado, int page, int size, Long categoriaId) {
         Usuario usuario = buscarUsuario(emailAutenticado);
         PageRequest paginacao = PageRequest.of(page, size, Sort.by("dataVencimento", "id"));
-        Page<LancamentoResponse> resultado = lancamentoRepository.findByUsuarioId(usuario.getId(), paginacao)
-            .map(LancamentoMapper::toResponse);
+        Page<Lancamento> lancamentos = categoriaId == null
+            ? lancamentoRepository.findByUsuarioId(usuario.getId(), paginacao)
+            : lancamentoRepository.findByUsuarioIdAndCategoriaId(usuario.getId(), categoriaId, paginacao);
+        Page<LancamentoResponse> resultado = lancamentos.map(LancamentoMapper::toResponse);
         return new LancamentoPageResponse(resultado.getContent(), resultado.getNumber(), resultado.getSize(),
             resultado.getTotalElements(), resultado.getTotalPages());
     }
@@ -84,10 +86,11 @@ public class LancamentoService {
     }
 
     @Transactional(readOnly = true)
-    public ResumoMensalLancamentosResponse resumirMes(String emailAutenticado, YearMonth mes) {
+    public ResumoMensalLancamentosResponse resumirMes(String emailAutenticado, YearMonth mes, Long categoriaId) {
         Usuario usuario = buscarUsuario(emailAutenticado);
-        List<Lancamento> lancamentos = lancamentoRepository.findPorPeriodo(
-            usuario.getId(), mes.atDay(1), mes.atEndOfMonth());
+        List<Lancamento> lancamentos = categoriaId == null
+            ? lancamentoRepository.findPorPeriodo(usuario.getId(), mes.atDay(1), mes.atEndOfMonth())
+            : lancamentoRepository.findPorPeriodoECategoria(usuario.getId(), mes.atDay(1), mes.atEndOfMonth(), categoriaId);
         BigDecimal despesas = BigDecimal.ZERO.setScale(2);
         BigDecimal receitas = BigDecimal.ZERO.setScale(2);
         for (Lancamento lancamento : lancamentos) {
