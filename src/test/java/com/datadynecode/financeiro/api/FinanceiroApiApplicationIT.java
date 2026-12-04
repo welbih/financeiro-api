@@ -130,6 +130,7 @@ class FinanceiroApiApplicationIT {
         validarTotaisPorCategoria(client, token, usuario, maria);
         validarRecorrencias(client, token, usuario);
         validarPagamento(client, token, usuario, maria);
+        validarFiltroCategoria(client, token, usuario, maria);
 
         var health = client.send(HttpRequest.newBuilder(URI.create(
             "http://localhost:" + port + "/actuator/health/readiness")).GET().build(), HttpResponse.BodyHandlers.ofString());
@@ -186,6 +187,37 @@ class FinanceiroApiApplicationIT {
         assertEquals(400, negado.statusCode(), negado.body());
         assertEquals("invalid_grant", mapper.readTree(negado.body()).get("error").asString());
         assertEquals(accessExpirado, authorizations.findByToken(refreshValido, OAuth2TokenType.REFRESH_TOKEN).getAccessToken().getToken().getTokenValue());
+    }
+
+    private void validarFiltroCategoria(HttpClient client, String token, Usuario usuario, Usuario outro) throws Exception {
+        Long categoria = jdbc.queryForObject("INSERT INTO categorias(nome, tipo_lancamento, usuario_id) VALUES ('Filtro lancamentos', 'DESPESA', ?) RETURNING id", Long.class, usuario.getId());
+        jdbc.update("""
+            INSERT INTO lancamentos(usuario_id, categoria_id, tipo_lancamento, descricao, valor, data_vencimento)
+            VALUES (?, ?, 'DESPESA', 'Filtro A', 10, DATE '2150-01-01'),
+                   (?, ?, 'DESPESA', 'Filtro B', 20, DATE '2150-02-01')
+            """, usuario.getId(), categoria, usuario.getId(), categoria);
+        Long categoriaAlheia = categoriaPara(outro, TipoLancamento.DESPESA).getId();
+        String base = "http://localhost:" + port + "/lancamentos";
+        var mapper = JsonMapper.builder().build();
+        var filtrado = enviarJson(client, token, "GET", base + "?categoriaId=" + categoria + "&page=1&size=1", null);
+        assertEquals(200, filtrado.statusCode(), filtrado.body());
+        var json = mapper.readTree(filtrado.body());
+        assertEquals(2, json.get("totalElements").asInt());
+        assertEquals(2, json.get("totalPages").asInt());
+        assertEquals(1, json.get("content").size());
+        assertEquals(categoria.longValue(), json.get("content").get(0).get("categoriaId").asLong());
+        assertEquals(usuario.getId().longValue(), json.get("content").get(0).get("usuarioId").asLong());
+        assertEquals("Filtro B", json.get("content").get(0).get("descricao").asString());
+        for (Long id : new Long[]{categoriaAlheia, Long.MAX_VALUE}) {
+            var vazio = enviarJson(client, token, "GET", base + "?categoriaId=" + id, null);
+            assertEquals(200, vazio.statusCode());
+            assertEquals(0, mapper.readTree(vazio.body()).get("totalElements").asInt());
+            assertTrue(mapper.readTree(vazio.body()).get("content").isEmpty());
+        }
+        var todos = enviarJson(client, token, "GET", base, null);
+        assertEquals(200, todos.statusCode());
+        assertEquals(jdbc.queryForObject("SELECT COUNT(*) FROM lancamentos WHERE usuario_id = ?", Long.class, usuario.getId()).longValue(),
+            mapper.readTree(todos.body()).get("totalElements").asLong());
     }
 
     private void validarAdministracaoUsuarios(HttpClient client, HttpRequest login, Usuario admin, Usuario maria) throws Exception {

@@ -180,13 +180,19 @@ autenticado, inclusive quando ele possui `ROLE_ADMIN`:
 
 | Metodo | Rota | Retorno |
 | --- | --- | --- |
-| GET | /lancamentos?page=0&size=20 | 200 com pagina dos proprios lancamentos |
+| GET | /lancamentos?page=0&size=20&categoriaId=30 | 200 com pagina dos proprios lancamentos, com filtro opcional por categoria |
 | PUT | /lancamentos/{id} | 200 com o lancamento atualizado |
 | DELETE | /lancamentos/{id} | 204 sem corpo |
 
 A listagem tem `content`, `page`, `size`, `totalElements` e `totalPages`.
 Paginas comecam em zero, `size` vai de 1 a 100 e a ordenacao e por vencimento
 e ID, ambos crescentes. Sem registros, retorna pagina vazia com `200`.
+
+O parametro opcional `categoriaId` filtra os lancamentos antes da paginacao e da
+contagem, sempre pelo usuario autenticado: `GET /lancamentos?categoriaId=30`.
+Sem o parametro, inclui todas as categorias e os lancamentos sem categoria.
+Categoria inexistente ou de outro usuario retorna pagina vazia (200). IDs zero,
+negativos ou invalidos retornam 400. O formato da resposta permanece igual.
 
 O PUT usa o mesmo JSON do cadastro e substitui todos os campos editaveis;
 envie os campos obrigatorios. Datas opcionais omitidas sao removidas e

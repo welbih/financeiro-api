@@ -64,11 +64,13 @@ public class LancamentoService {
     }
 
     @Transactional(readOnly = true)
-    public LancamentoPageResponse listar(String emailAutenticado, int page, int size) {
+    public LancamentoPageResponse listar(String emailAutenticado, int page, int size, Long categoriaId) {
         Usuario usuario = buscarUsuario(emailAutenticado);
         PageRequest paginacao = PageRequest.of(page, size, Sort.by("dataVencimento", "id"));
-        Page<LancamentoResponse> resultado = lancamentoRepository.findByUsuarioId(usuario.getId(), paginacao)
-            .map(LancamentoMapper::toResponse);
+        Page<Lancamento> lancamentos = categoriaId == null
+            ? lancamentoRepository.findByUsuarioId(usuario.getId(), paginacao)
+            : lancamentoRepository.findByUsuarioIdAndCategoriaId(usuario.getId(), categoriaId, paginacao);
+        Page<LancamentoResponse> resultado = lancamentos.map(LancamentoMapper::toResponse);
         return new LancamentoPageResponse(resultado.getContent(), resultado.getNumber(), resultado.getSize(),
             resultado.getTotalElements(), resultado.getTotalPages());
     }

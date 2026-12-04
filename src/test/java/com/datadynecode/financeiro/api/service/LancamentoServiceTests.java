@@ -236,10 +236,25 @@ class LancamentoServiceTests {
             org.springframework.data.domain.Sort.by("dataVencimento", "id"));
         when(lancamentos.findByUsuarioId(10L, pageable)).thenReturn(
             new org.springframework.data.domain.PageImpl<>(java.util.List.of(lancamento), pageable, 1));
-        var response = service.listar("dono@example.com", 0, 20);
+        var response = service.listar("dono@example.com", 0, 20, null);
         assertEquals(1, response.totalElements());
         assertEquals(10L, response.content().getFirst().usuarioId());
         verify(lancamentos).findByUsuarioId(10L, pageable);
+    }
+
+    @Test
+    void filtraCategoriaNoBancoComPaginacaoEUsuario() {
+        Lancamento lancamento = existente();
+        var pageable = org.springframework.data.domain.PageRequest.of(1, 5,
+            org.springframework.data.domain.Sort.by("dataVencimento", "id"));
+        when(lancamentos.findByUsuarioIdAndCategoriaId(10L, 30L, pageable)).thenReturn(
+            new org.springframework.data.domain.PageImpl<>(java.util.List.of(lancamento), pageable, 6));
+        var response = service.listar("dono@example.com", 1, 5, 30L);
+        assertEquals(6, response.totalElements());
+        assertEquals(2, response.totalPages());
+        assertEquals(30L, response.content().getFirst().categoriaId());
+        verify(lancamentos).findByUsuarioIdAndCategoriaId(10L, 30L, pageable);
+        verify(lancamentos, never()).findByUsuarioId(any(), any());
     }
 
     @Test

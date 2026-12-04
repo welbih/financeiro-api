@@ -285,13 +285,26 @@ class OAuth2SecurityTests {
     @Test
     void listagemUsaUsuarioDoJwtEValidaPaginacao() throws Exception {
         var service = context.getBean(LancamentoService.class);
-        org.mockito.Mockito.when(service.listar("dono@example.com", 0, 20)).thenReturn(
+        org.mockito.Mockito.when(service.listar("dono@example.com", 0, 20, null)).thenReturn(
             new com.datadynecode.financeiro.api.dto.LancamentoPageResponse(java.util.List.of(), 0, 20, 0, 0));
         mvc.perform(get("/lancamentos").with(jwt().jwt(token -> token.subject("dono@example.com"))))
             .andExpect(status().isOk()).andExpect(jsonPath("$.content").isArray())
             .andExpect(jsonPath("$.page").value(0)).andExpect(jsonPath("$.size").value(20));
         mvc.perform(get("/lancamentos?page=-1").with(jwt())).andExpect(status().isBadRequest());
         mvc.perform(get("/lancamentos?size=101").with(jwt())).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void listagemAceitaCategoriaERejeitaIdInvalido() throws Exception {
+        var service = context.getBean(LancamentoService.class);
+        org.mockito.Mockito.when(service.listar("dono@example.com", 0, 20, 30L)).thenReturn(
+            new com.datadynecode.financeiro.api.dto.LancamentoPageResponse(java.util.List.of(), 0, 20, 0, 0));
+        mvc.perform(get("/lancamentos?categoriaId=30").with(jwt().jwt(token -> token.subject("dono@example.com"))))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+        for (String id : new String[]{"0", "-1", "invalido"}) {
+            mvc.perform(get("/lancamentos?categoriaId=" + id).with(jwt())).andExpect(status().isBadRequest());
+        }
+        mvc.perform(get("/lancamentos?categoriaId=30")).andExpect(status().isUnauthorized());
     }
 
     @Test

@@ -30,6 +30,8 @@ public interface LancamentoRepository extends JpaRepository<Lancamento, Long> {
 
     Page<Lancamento> findByUsuarioId(Long usuarioId, Pageable pageable);
 
+    Page<Lancamento> findByUsuarioIdAndCategoriaId(Long usuarioId, Long categoriaId, Pageable pageable);
+
     Optional<Lancamento> findByIdAndUsuarioId(Long id, Long usuarioId);
 
     @Query("""
