@@ -1,7 +1,8 @@
 package com.datadynecode.financeiro.api.model;
 
 import jakarta.persistence.*;
-import java.time.LocalDate;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -31,11 +32,15 @@ public class Categoria {
     @Column(name = "tipo_lancamento", nullable = false, length = 7)
     private TipoLancamento tipoLancamento;
 
-    @Column(name = "data_vencimento")
-    private LocalDate dataVencimento;
+    @Min(1)
+    @Max(31)
+    @Column(name = "dia_vencimento")
+    private Integer diaVencimento;
 
-    @Column(name = "data_previsao_pagamento")
-    private LocalDate dataPrevisaoPagamento;
+    @Min(1)
+    @Max(31)
+    @Column(name = "dia_previsao_pagamento")
+    private Integer diaPrevisaoPagamento;
 
     @NotNull
     @ManyToOne(fetch = FetchType.LAZY, optional = false)

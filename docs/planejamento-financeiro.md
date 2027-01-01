@@ -101,10 +101,15 @@ Retorna 200:
 
 A operação marca como pagos todos os pendentes do usuário autenticado, no grupo
 e ciclo informados, sem paginação. Reutiliza os limites de fechamento do resumo
-e a seleção por previsão de pagamento ou, quando ausente, vencimento. Não inclui
+e a seleção pela data efetiva. Como o pagamento em lote seleciona apenas pendentes,
+essa data é a previsão de pagamento ou, quando ausente, o vencimento. Não inclui
 outros ciclos, categorias, tipos ou usuários. Os já pagos preservam sua data.
 A atualização é atômica, em uma única transação e comando de banco, sem salvar
 individualmente cada lançamento. Vencimento, previsão e valor não são alterados.
+Depois do pagamento, o lançamento passa a pertencer ao ciclo da data efetiva
+informada. Se ela estiver fora do ciclo selecionado, o lançamento sairá desse
+resumo e aparecerá no ciclo em que foi pago. Uma nova chamada para o grupo de origem
+não o selecionará novamente, pois já está pago.
 
 Repetir a chamada sem novos pendentes retorna `quantidadePagos: 0`. O mesmo vale
 para grupos vazios, inexistentes ou pertencentes a outro usuário. Sem planejamento
@@ -128,8 +133,8 @@ e todos os `lancamentos` do período, ordenados por data e id, além de `totaisP
 
 O resumo inclui uma coleção adicional `totaisPorCategoria`, calculada sobre todos
 os lançamentos retornados em `lancamentos`, sem paginação. Usa exatamente o mesmo
-usuário, ciclo inclusivo e data efetiva (previsão de pagamento, ou vencimento se
-ausente). Lançamentos pagos e pendentes participam, assim como nos totais do ciclo.
+usuário, ciclo inclusivo e data efetiva: pagamento para pagos/recebidos e previsão
+ou vencimento para pendentes. Lançamentos pagos e pendentes participam, assim como nos totais do ciclo.
 O saldo inicial e os movimentos de ciclos anteriores não participam do agrupamento.
 
 Cada item contém `categoriaId`, `categoriaNome`, `tipoLancamento` (`RECEITA` ou
@@ -197,7 +202,20 @@ a soma dos de tipo `DESPESA` é igual ao `totalDespesas`. O frontend pode consum
 para gráficos, sem reagrupar uma página de lançamentos. Os contratos e parâmetros
 do restante do resumo são mantidos; não é necessária migration.
 
-A data considerada é a previsão de pagamento; quando ausente, o vencimento.
+A data considerada depende do estado do lançamento:
+
+- Pago ou recebido (`pago: true`): `dataPagamento`, mesmo quando houver previsão.
+- Pendente (`pago: false`): `dataPrevisaoPagamento`; quando ausente, `dataVencimento`.
+
+A mesma regra é usada para selecionar e ordenar lançamentos nos resumos mensal
+e do planejamento, no filtro de categoria e no saldo acumulado dos ciclos anteriores.
+Por exemplo, um lançamento previsto para janeiro e pago em dezembro aparece em
+dezembro. Corrigir a data do pagamento pode movê-lo de ciclo e recalcula os saldos
+posteriores. Reabrir um lançamento devolve sua seleção à previsão ou ao vencimento.
+Pagamentos anteriores ao início do controle não entram no planejamento nem no seu
+acumulado, mesmo quando o vencimento ou a previsão estiverem dentro do controle;
+esses movimentos devem estar refletidos no saldo inicial configurado.
+
 O resultado do ciclo é receitas menos despesas. O saldo inicial projetado soma ao
 saldo configurado o resultado de todos os lançamentos desde o início do controle
 até o dia anterior ao ciclo. O saldo final projetado soma esse saldo ao resultado do ciclo.

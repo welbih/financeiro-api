@@ -52,25 +52,25 @@ class CategoriaServiceTests {
     }
 
     @Test
-    void cadastraDatasOpcionaisEPermiteRemoverNaAtualizacao() {
-        var vencimento = java.time.LocalDate.of(2026, 12, 10);
-        var previsao = java.time.LocalDate.of(2026, 12, 9);
+    void cadastraDiasOpcionaisEPermiteRemoverNaAtualizacao() {
+        var vencimento = Integer.valueOf(10);
+        var previsao = Integer.valueOf(9);
         var response = service.cadastrar(new CategoriaRequest("Moradia", TipoLancamento.DESPESA,
             vencimento, previsao), "dono@example.com");
-        assertEquals(vencimento, response.dataVencimento());
-        assertEquals(previsao, response.dataPrevisaoPagamento());
+        assertEquals(vencimento, response.diaVencimento());
+        assertEquals(previsao, response.diaPrevisaoPagamento());
         var atualizado = service.atualizar(30L, new CategoriaRequest("Moradia", TipoLancamento.DESPESA,
             vencimento, null), "dono@example.com");
-        assertEquals(vencimento, atualizado.dataVencimento());
-        assertNull(atualizado.dataPrevisaoPagamento());
+        assertEquals(vencimento, atualizado.diaVencimento());
+        assertNull(atualizado.diaPrevisaoPagamento());
         var soPrevisao = service.atualizar(30L, new CategoriaRequest("Moradia", TipoLancamento.DESPESA,
             null, previsao), "dono@example.com");
-        assertNull(soPrevisao.dataVencimento());
-        assertEquals(previsao, soPrevisao.dataPrevisaoPagamento());
+        assertNull(soPrevisao.diaVencimento());
+        assertEquals(previsao, soPrevisao.diaPrevisaoPagamento());
         var semDatas = service.atualizar(30L, new CategoriaRequest("Moradia", TipoLancamento.DESPESA,
             null, null), "dono@example.com");
-        assertNull(semDatas.dataVencimento());
-        assertNull(semDatas.dataPrevisaoPagamento());
+        assertNull(semDatas.diaVencimento());
+        assertNull(semDatas.diaPrevisaoPagamento());
     }
 
     @Test
