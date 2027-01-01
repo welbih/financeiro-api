@@ -1,7 +1,8 @@
 package com.datadynecode.financeiro.api.dto;
 
 import com.datadynecode.financeiro.api.model.TipoLancamento;
-import java.time.LocalDate;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Max;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -11,6 +12,6 @@ import jakarta.validation.constraints.Size;
 public record CategoriaRequest(
     @NotBlank @Size(max = 100) String nome,
     @NotNull TipoLancamento tipoLancamento,
-    LocalDate dataVencimento,
-    LocalDate dataPrevisaoPagamento
+    @Min(1) @Max(31) Integer diaVencimento,
+    @Min(1) @Max(31) Integer diaPrevisaoPagamento
 ) {}

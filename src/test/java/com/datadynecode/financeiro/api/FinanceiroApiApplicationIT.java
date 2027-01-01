@@ -73,7 +73,7 @@ class FinanceiroApiApplicationIT {
 
     @Test
     void validaMigrationsLoginPersistenciaEHealthSemSeedDev() throws Exception {
-        assertEquals(12, jdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success", Integer.class));
+        assertEquals(13, jdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE success", Integer.class));
         assertEquals(0, usuarios.count());
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM roles", Integer.class));
 
@@ -124,7 +124,7 @@ class FinanceiroApiApplicationIT {
         validarPersistenciaLancamento(usuario);
         validarCadastroLancamentoAutenticado(client, token, usuario, maria);
         validarCrudCategorias(client, token, usuario, maria);
-        validarDatasCategoria(client, token);
+        validarDiasCategoria(client, token);
         validarCategoriaOpcional(client, token);
         validarPlanejamento(client, token, usuario, maria);
         validarTotaisPorCategoria(client, token, usuario, maria);
@@ -578,38 +578,50 @@ class FinanceiroApiApplicationIT {
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM lancamentos WHERE descricao = 'Recorrencia integracao'", Integer.class));
     }
 
-    private void validarDatasCategoria(HttpClient client, String token) throws Exception {
+    private void validarDiasCategoria(HttpClient client, String token) throws Exception {
         String base = "http://localhost:" + port + "/categorias";
         String body = """
-            {"nome":"Categoria com datas","tipoLancamento":"DESPESA",
-             "dataVencimento":"2026-12-10","dataPrevisaoPagamento":"2026-12-09"}
+            {"nome":"Categoria com dias","tipoLancamento":"DESPESA",
+             "diaVencimento":1,"diaPrevisaoPagamento":31}
             """;
         var mapper = JsonMapper.builder().build();
         var criado = enviarJson(client, token, "POST", base, body);
         assertEquals(201, criado.statusCode(), criado.body());
         Long id = mapper.readTree(criado.body()).get("id").asLong();
-        assertEquals(LocalDate.of(2026, 12, 10), categorias.findById(id).orElseThrow().getDataVencimento());
-        assertEquals(LocalDate.of(2026, 12, 9), categorias.findById(id).orElseThrow().getDataPrevisaoPagamento());
+        assertEquals(1, categorias.findById(id).orElseThrow().getDiaVencimento());
+        assertEquals(31, categorias.findById(id).orElseThrow().getDiaPrevisaoPagamento());
+        assertFalse(mapper.readTree(criado.body()).has("dataVencimento"));
+        assertFalse(mapper.readTree(criado.body()).has("dataPrevisaoPagamento"));
         var consulta = enviarJson(client, token, "GET", base + "/" + id, null);
-        assertEquals("2026-12-10", mapper.readTree(consulta.body()).get("dataVencimento").asString());
-        assertEquals("2026-12-09", mapper.readTree(consulta.body()).get("dataPrevisaoPagamento").asString());
+        assertEquals(1, mapper.readTree(consulta.body()).get("diaVencimento").asInt());
+        assertEquals(31, mapper.readTree(consulta.body()).get("diaPrevisaoPagamento").asInt());
         var lista = enviarJson(client, token, "GET", base + "?size=100", null);
         boolean encontrou = false;
         for (var item : mapper.readTree(lista.body()).get("content")) {
             if (item.get("id").asLong() == id.longValue()) {
                 encontrou = true;
-                assertEquals("2026-12-10", item.get("dataVencimento").asString());
-                assertEquals("2026-12-09", item.get("dataPrevisaoPagamento").asString());
+                assertEquals(1, item.get("diaVencimento").asInt());
+                assertEquals(31, item.get("diaPrevisaoPagamento").asInt());
             }
         }
         assertTrue(encontrou);
-        assertEquals(400, enviarJson(client, token, "PUT", base + "/" + id,
-            body.replace("2026-12-10", "invalida")).statusCode());
-        String semDatas = "{\"nome\":\"Categoria com datas\",\"tipoLancamento\":\"DESPESA\"}";
-        assertEquals(200, enviarJson(client, token, "PUT", base + "/" + id, semDatas).statusCode());
+        for (String campo : new String[]{"diaVencimento", "diaPrevisaoPagamento"}) {
+            for (String valor : new String[]{"0", "-1", "32", "\"invalido\""}) {
+                String invalido = "{\"nome\":\"Dias invalidos\",\"tipoLancamento\":\"DESPESA\",\"" + campo + "\":" + valor + "}";
+                assertEquals(400, enviarJson(client, token, "POST", base, invalido).statusCode());
+                assertEquals(400, enviarJson(client, token, "PUT", base + "/" + id, invalido).statusCode());
+            }
+        }
+        var atualizado = enviarJson(client, token, "PUT", base + "/" + id,
+            "{\"nome\":\"Categoria com dias\",\"tipoLancamento\":\"DESPESA\",\"diaVencimento\":31,\"diaPrevisaoPagamento\":1}");
+        assertEquals(200, atualizado.statusCode(), atualizado.body());
+        assertEquals(31, mapper.readTree(atualizado.body()).get("diaVencimento").asInt());
+        assertEquals(1, mapper.readTree(atualizado.body()).get("diaPrevisaoPagamento").asInt());
+        String semDias = "{\"nome\":\"Categoria com dias\",\"tipoLancamento\":\"DESPESA\",\"diaVencimento\":null}";
+        assertEquals(200, enviarJson(client, token, "PUT", base + "/" + id, semDias).statusCode());
         var salvo = categorias.findById(id).orElseThrow();
-        assertNull(salvo.getDataVencimento());
-        assertNull(salvo.getDataPrevisaoPagamento());
+        assertNull(salvo.getDiaVencimento());
+        assertNull(salvo.getDiaPrevisaoPagamento());
         assertEquals(204, enviarJson(client, token, "DELETE", base + "/" + id, null).statusCode());
     }
 

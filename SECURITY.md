@@ -89,23 +89,43 @@ requisicoes autenticadas; falhas de armazenamento nao liberam acesso.
 
 ## Categorias
 
-Categorias aceitam `dataVencimento` e `dataPrevisaoPagamento` opcionais e
-independentes, no formato `yyyy-MM-dd`. Exemplo de POST ou PUT:
+Categorias aceitam `diaVencimento` e `diaPrevisaoPagamento`, inteiros opcionais e
+independentes de 1 a 31. Exemplo de POST ou PUT:
 
 ```json
 {
   "nome": "Internet",
   "tipoLancamento": "DESPESA",
-  "dataVencimento": "2026-12-10",
-  "dataPrevisaoPagamento": "2026-12-09"
+  "diaVencimento": 10,
+  "diaPrevisaoPagamento": 9
 }
 ```
 
 Os campos aparecem nas respostas de cadastro, atualizacao, consulta e listagem.
-Podem ser omitidos ou enviados como `null`; no PUT, isso limpa a respectiva data.
-Datas invalidas retornam 400. A migration V12 adiciona as colunas opcionais,
-mantendo categorias existentes sem datas. Essas datas sao informacoes da categoria:
-nao alteram lancamentos existentes nem preenchem automaticamente novos lancamentos.
+Podem ser omitidos ou enviados como `null`; no PUT, isso limpa o respectivo dia.
+Valores fora de 1 a 31 retornam 400. Os campos antigos `dataVencimento` e
+`dataPrevisaoPagamento` foram substituidos no contrato da categoria; clientes devem
+enviar os novos nomes e tipos. Exemplo de resposta (tambem presente na listagem):
+
+```json
+{
+  "id": 30,
+  "nome": "Internet",
+  "tipoLancamento": "DESPESA",
+  "usuarioId": 10,
+  "diaVencimento": 10,
+  "diaPrevisaoPagamento": 9
+}
+```
+
+A migration V13 extrai o dia das datas existentes e remove as antigas colunas
+somente de `categorias`, preservando valores nulos. O ano e o mes antigos deixam
+de ser armazenados. O banco tambem restringe os dias ao intervalo de 1 a 31.
+Esses dias sao padroes para o frontend combinar com o mes/ano selecionado no cadastro
+do lancamento; se o mes nao tiver o dia, o frontend deve ajustar para o ultimo dia.
+Dias nulos nao fornecem sugestao de preenchimento. Alterar a categoria nao muda
+lancamentos existentes, que continuam recebendo e armazenando datas completas.
+O backend nao preenche automaticamente as datas dos lancamentos nesta alteracao.
 
 Todas as rotas exigem Bearer Token e usam o usuario do JWT:
 

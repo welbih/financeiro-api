@@ -34,8 +34,8 @@ public class CategoriaService {
         categoria.setUsuario(usuario);
         categoria.setNome(nome);
         categoria.setTipoLancamento(request.tipoLancamento());
-        categoria.setDataVencimento(request.dataVencimento());
-        categoria.setDataPrevisaoPagamento(request.dataPrevisaoPagamento());
+        categoria.setDiaVencimento(request.diaVencimento());
+        categoria.setDiaPrevisaoPagamento(request.diaPrevisaoPagamento());
         return CategoriaMapper.toResponse(categoriaRepository.saveAndFlush(categoria));
     }
 
@@ -68,8 +68,8 @@ public class CategoriaService {
         }
         categoria.setNome(nome);
         categoria.setTipoLancamento(request.tipoLancamento());
-        categoria.setDataVencimento(request.dataVencimento());
-        categoria.setDataPrevisaoPagamento(request.dataPrevisaoPagamento());
+        categoria.setDiaVencimento(request.diaVencimento());
+        categoria.setDiaPrevisaoPagamento(request.diaPrevisaoPagamento());
         return CategoriaMapper.toResponse(categoriaRepository.saveAndFlush(categoria));
     }
 
